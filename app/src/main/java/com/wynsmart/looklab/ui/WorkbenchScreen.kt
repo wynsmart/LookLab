@@ -239,13 +239,21 @@ private fun LutCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (selected != null) {
-                        "D-Log → Rec.709 SDR · 仅用于 SDR 导出"
+                        "输入 ${selected.inputLabel} → Rec.709 SDR · ${selected.size}³ · 仅用于 SDR 导出"
                     } else {
-                        "第一版支持 D-Log → Rec.709 SDR、33³ .cube"
+                        "支持 D-Log / D-Log2 → Rec.709 SDR，33³ 与 65³ .cube"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (selected != null && state.selectedLutMismatch) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "输入类型与当前批次（${state.batchLogType?.label}）不匹配，SDR 预览和导出已停用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             TextButton(onClick = onOpenLutLibrary) {
                 Text(if (selected == null) "LUT 库" else "更换 LUT")
@@ -263,13 +271,13 @@ private fun EmptyVideosCard(onAddVideos: () -> Unit) {
     ) {
         Column(Modifier.padding(22.dp)) {
             Text(
-                text = "添加 D-Log 视频",
+                text = "添加 D-Log / D-Log2 视频",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "第一版只处理 D-Log。SDR 输出使用所选 LUT；HDR 输出使用内置 D-Log → HLG 管线，不套用 Rec.709 LUT。",
+                text = "支持 D-Log 与 D-Log2。SDR 使用输入类型匹配的 LUT；HDR 使用内置 Log → HLG 管线，不使用 Rec.709 LUT。同一批次只处理一种 Log 类型。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 18.sp,
@@ -340,7 +348,7 @@ private fun VideoCard(
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        text = "D-Log",
+                        text = video.logType.label,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -449,13 +457,17 @@ private fun ExportPanel(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (state.mode == ExportMode.SDR) {
-                    if (state.selectedLut != null) {
-                        "使用「${state.selectedLut?.displayName.orEmpty()}」输出 Rec.709 SDR。"
+                    if (state.selectedLutMismatch) {
+                        "输入类型不匹配：当前批次是 ${state.batchLogType?.label}，所选 LUT 用于 " +
+                            "${state.selectedLut?.inputLogType?.label}。请更换匹配的 LUT。"
+                    } else if (state.selectedLut != null) {
+                        "使用「${state.selectedLut?.displayName.orEmpty()}」输出 Rec.709 SDR" +
+                            "（输入 ${state.selectedLut?.inputLabel}）。"
                     } else {
                         "SDR：先选择一个 LUT，再导出 Rec.709 SDR。"
                     }
                 } else {
-                    "真 HDR：内置 D-Log → HLG 管线，不使用所选 LUT。"
+                    "真 HDR：内置 ${state.batchLogType?.label ?: "Log"} → HLG 管线，不使用所选 LUT。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -466,7 +478,8 @@ private fun ExportPanel(
                 onClick = onRequestExport,
                 enabled = !state.isExporting &&
                     state.videos.isNotEmpty() &&
-                    (state.mode == ExportMode.HDR || state.selectedLut != null),
+                    (state.mode == ExportMode.HDR ||
+                        (state.selectedLut != null && !state.selectedLutMismatch)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -476,6 +489,8 @@ private fun ExportPanel(
                     text = when {
                         state.isExporting -> "正在导出…"
                         state.videos.isEmpty() -> "请先添加视频"
+                        state.mode == ExportMode.SDR && state.selectedLut == null -> "请先选择 LUT"
+                        state.mode == ExportMode.SDR && state.selectedLutMismatch -> "请选择匹配的 LUT"
                         else -> "导出 ${state.videos.size} 个视频"
                     },
                     style = MaterialTheme.typography.titleSmall,
@@ -553,7 +568,7 @@ fun LutLibraryDialog(
                     TextButton(onClick = onDismiss) { Text("关闭") }
                 }
                 Text(
-                    text = "第一版支持 D-Log → Rec.709 SDR 的 33³ .cube；D-Log2 等 LUT 后续版本再加入。",
+                    text = "支持 D-Log 与 D-Log2 → Rec.709 SDR 的 33³、65³ .cube；D-Log M 等暂不支持。输入类型按文件名识别。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 18.sp,
@@ -607,7 +622,7 @@ fun LutLibraryDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${lut.size}³ · D-Log → Rec.709 SDR",
+                                        text = "${lut.size}³ · ${lut.inputLabel} → Rec.709 SDR",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -787,9 +802,10 @@ fun ExportConfirmDialog(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (state.mode == ExportMode.SDR) {
-                        "SDR（Rec.709）· 使用 LUT「${state.selectedLut?.displayName.orEmpty()}」"
+                        "SDR（Rec.709）· 使用 LUT「${state.selectedLut?.displayName.orEmpty()}」" +
+                            "（输入 ${state.selectedLut?.inputLabel}）"
                     } else {
-                        "HDR（HLG）· 内置 D-Log → HLG，不使用所选 LUT"
+                        "HDR（HLG）· 内置 ${state.batchLogType?.label ?: "Log"} → HLG，不使用所选 LUT"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
@@ -845,7 +861,7 @@ fun ExportConfirmDialog(
                 Spacer(Modifier.height(10.dp))
                 if (state.mode == ExportMode.HDR && state.videos.any { it.bitDepth < 10 }) {
                     Text(
-                        text = "提示：源视频包含 8-bit D-Log，HDR 成片的高光层次和渐变会受源素材限制。",
+                        text = "提示：源视频包含 8-bit Log，HDR 成片的高光层次和渐变会受源素材限制。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         lineHeight = 18.sp,

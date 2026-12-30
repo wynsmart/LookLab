@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.view.Surface
 import com.wynsmart.looklab.lut.Lut3D
+import com.wynsmart.looklab.media.LogType
 import com.wynsmart.looklab.media.Mp4MetadataPatcher
 import com.wynsmart.looklab.media.Mp4MetadataReader
 import com.wynsmart.looklab.media.VideoInfo
@@ -33,8 +34,10 @@ class VideoExportEngine(private val context: Context) {
     ): ExportResult {
         if (!video.supported) throw ExportException(video.unsupportedReason ?: "不支持的视频")
         if (mode == ExportMode.SDR && lut == null) throw ExportException("SDR 导出需要先选择一个 LUT")
-        if (mode == ExportMode.HDR && video.logType.name != "D_LOG") {
-            throw ExportException("HDR 第一版只支持 D-Log")
+        if (mode == ExportMode.HDR &&
+            video.logType != LogType.D_LOG && video.logType != LogType.D_LOG2
+        ) {
+            throw ExportException("HDR 只支持 D-Log 与 D-Log2")
         }
 
         val sourceMetadata = Mp4MetadataReader.readFromUri(appContext, video.uri)
@@ -167,6 +170,7 @@ class VideoExportEngine(private val context: Context) {
                 outputBitDepth = candidate.bitDepth,
                 mode = mode,
                 lut = if (mode == ExportMode.SDR) lut else null,
+                logType = video.logType,
             )
 
             decoder = MediaCodec.createDecoderByType(video.videoMime)

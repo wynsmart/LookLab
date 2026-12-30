@@ -1,8 +1,8 @@
 # LookLab 版本路线
 
-- 状态：Draft（提案，待确认）
-- 更新日期：2026-12-29
-- 相关：[000 产品概览](000-overview.md)、[001 LUT 调色与批量导出](001-lut-batch-export.md)
+- 状态：v0.3.0 已实现，待 D-Log2 HDR 真机验收后发布
+- 更新日期：2026-12-30
+- 相关：[000 产品概览](000-overview.md)、[001 LUT 调色与批量导出](001-lut-batch-export.md)、[002 D-Log2 支持](002-dlog2-support.md)
 
 ## 规划原则
 
@@ -19,10 +19,10 @@
 | v0.1.0 | 自更新基建 | 应用内检查 GitHub Release、下载 APK、SHA-256 校验、系统安装、主题适配 | 已发布 |
 | v0.2.0 | D-Log 批量调色 | LUT 导入库；D-Log 视频 SDR 套 LUT；真 HDR 内置管线；批量导出；源参数继承 | 已包含在 v0.2.1 |
 | v0.2.1 | v0.2 修复 | 码率控制优先 CBR、显示目标/实际码率；启动图标安全区修复 | 已发布，真机 HDR 码率验证通过 |
-| v0.3.0 | D-Log2 与 HDR 交付扩展 | D-Log2 的 SDR/HDR、65³ LUT、按 Log 匹配 LUT、补齐 HDR 标准 | 规划，未立 spec |
+| v0.3.0 | D-Log2 支持 | D-Log2 的 SDR/HDR、33³/65³ LUT、按 Log 匹配 LUT、同批次单一 Log 类型；随版本发布 DCIM/LookLab 输出与自定义输出目录设置 | 已实现，待 D-Log2 HDR 真机验收，未发布；[Spec 002](002-dlog2-support.md) |
 | v0.4.0 | 基础调色 | 曝光、对比度、白平衡、饱和度/自然饱和度、LUT 强度等基础调整；SDR/HDR 与批量保持一致 | 规划，未立 spec |
 | v0.5.0 | RAW 照片 | DNG 显影、照片套 LUT、照片 SDR/HDR 输出、照片批处理 | 规划，未立 spec |
-| 未排期 | 工作流与生态 | 内置 LUT、LUT 管理增强、分享/云同步、更多设备与拍摄工作流 | 候选 |
+| 未排期 | 工作流与生态 | HDR10（PQ/BT.2020 + 静态元数据）、内置 LUT、LUT 管理增强、分享/云同步、更多设备与拍摄工作流 | 候选 |
 
 ## v0.2.0 — D-Log 批量调色（已实现，待真机验收）
 
@@ -99,38 +99,36 @@
 - 4K 10-bit、约 81 Mbps 的素材上，预览、批量导出和内存占用达到可接受水平。
 - 发布说明和自更新链路验证通过。
 
-## v0.3.0 — D-Log2 与 HDR 交付扩展
+## v0.3.0 — D-Log2 支持
 
-**目标**：在 v0.2 的工作流上增加 D-Log2，并补齐 HDR 交付选项。
+**目标**：在 v0.2 的工作流上增加 D-Log2 视频，SDR 使用匹配的 D-Log2 → Rec.709 LUT，真 HDR 使用内置 D-Log2 → HLG 管线，同时保持 D-Log 行为不回归。详细范围和验收标准见 [Spec 002](002-dlog2-support.md)。
 
-### 功能
+### 本版本做
 
-- **D-Log2 支持**
-  - 识别 D-Log2 视频并显示 Log 类型。
-  - D-Log2 → Rec.709 SDR：应用匹配的 LUT，支持 33³ 和 65³。
-  - D-Log2 真 HDR：内置 D-Log2 → HDR 管线（不使用 SDR LUT）。
-  - 用 D-Log2 视频样例验证 SDR 与 HDR。
-- **LUT 匹配增强**
-  - 区分 D-Log LUT 与 D-Log2 LUT，并记录输入/输出空间。
-  - 根据 Log 类型自动匹配或提示用户选择；错误匹配时明确警告。
-  - D-Log2 的 vivid/普通、33³/65³ LUT 可用。
-- **HDR 标准扩展**
-  - 如果 v0.2 只支持 HLG，则评估并加入 HDR10（PQ/BT.2020 + 静态元数据）；反之亦然。
-  - 是否同时支持两种标准，由产品确认。
-- **批处理**
-  - 视 spec 决定是否允许同一批次混合 D-Log 与 D-Log2，并按 Log 类型匹配 LUT。
+- **D-Log2 视频**：从 DJI 元数据 `com.dji.camera.ColorGammaSxS=D-Log2`（或文件名标记）识别并显示 D-Log2；不再拒绝 D-Log2。
+- **LUT 库**：支持 D-Log 与 D-Log2 → Rec.709 SDR 的 33³ 和 65³ `.cube`；按文件名记录输入 Log 类型，列表显示输入类型和尺寸；D-Log M 仍拒绝并说明。
+- **LUT 匹配**：SDR 时批次 Log 类型必须与所选 LUT 输入类型一致，不匹配时明确提示并阻止预览/导出；HDR 不使用 LUT，不做匹配检查。
+- **同一批次单一 Log 类型**：D-Log 与 D-Log2 混选时拒绝新加入的素材并说明；一个批次一个 LUT。
+- **D-Log2 真 HDR**：内置 D-Log2 反曲线、D-Gamut2 → BT.2020、0.265 增益、亮度软拐点和色度压缩、HLG OETF；10-bit HEVC Main10，不使用 SDR LUT。
+- **随版本发布已有改动**：默认输出目录 `DCIM/LookLab` 和设置页自定义输出目录（已完成，见 001 的变更记录）。
 
-### 需要准备
+### 本版本不做
 
-- D-Log2 视频样例（已有 LUT 样例，但没有对应的 D-Log2 视频）。
-- D-Log2 的曲线/色域资料和 HDR 变换验证；第一版只做 D-Log 时已发现的白皮书/拟合资料要重新核对。
-- 是否引入更多 LUT 尺寸和更多 HDR 标准的测试素材。
+- HDR10 / PQ 输出、HDR 静态元数据：确认延后，保留在未排期候选。
+- D-Log M 等其他 Log 类型；混合 Log 批次自动匹配多个 LUT。
+- 基础调色、LUT 强度、RAW 照片。
 
 ### 出口条件
 
-- D-Log2 的 SDR、HDR 均通过验收；D-Log 原有能力不回归。
-- 65³ LUT 正常加载和使用；LUT 与 Log 的匹配错误能被发现并提示。
-- 新增的 HDR 标准在 Xiaomi 14 Ultra 上可识别、可播放。
+- D-Log2 的 SDR（官方 33³ 与 65³ LUT）通过验证；D-Log 原有能力不回归。
+- 批次 Log 类型不一致、LUT 输入类型不匹配都被明确拒绝并提示。
+- D-Log2 HDR 在 Xiaomi 14 Ultra 真机上可导出、识别为 HLG 并正常播放；模拟器完成可做的部分后记录待真机项。
+- README、验证记录、release notes 与 Spec 002 同步。
+
+### 参考资料
+
+- D-Log2 / D-Gamut2 曲线与矩阵：[ACES issue #36](https://github.com/aces-aswf/aces-input-and-colorspaces/issues/36)；[D-Log2 HDR 开源实现](https://github.com/cnstark/dlog-grader)（MIT）作为交叉验证。
+- 官方 LUT 支持页：[What models support D-Log mode?](https://support.dji.com/help/content?customId=01700007105&lang=en&paperDocType=ARTICLE&re=CA&spaceId=17)。
 
 ## v0.4.0 — 基础调色
 

@@ -3,13 +3,37 @@ package com.wynsmart.looklab.lut
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.wynsmart.looklab.media.LogType
 import java.io.File
 
 data class LutMeta(
     val fileName: String,
     val displayName: String,
     val size: Int,
-)
+    val inputLogType: LogType,
+    val inputExplicit: Boolean,
+) {
+    /** Label shown in the UI; legacy unmarked files are treated as D-Log. */
+    val inputLabel: String
+        get() = if (!inputExplicit && inputLogType == LogType.D_LOG) "D-Log（未标注）" else inputLogType.label
+}
+
+/**
+ * Infers the input Log type from a LUT display name. The official DJI files
+ * include the input Log in their name. Files that do not declare a type keep
+ * the v0.2 behavior and are used as D-Log LUTs, marked as unlabelled in the UI.
+ */
+internal fun inferLutInputType(name: String): Pair<LogType, Boolean> {
+    val normalized = name.lowercase()
+    return when {
+        normalized.contains("d-log m") || normalized.contains("dlog m") ||
+            normalized.contains("d-log-m") -> LogType.OTHER to true
+        normalized.contains("d-log2") || normalized.contains("dlog2") ||
+            normalized.contains("d-log 2") -> LogType.D_LOG2 to true
+        normalized.contains("d-log") || normalized.contains("dlog") -> LogType.D_LOG to true
+        else -> LogType.D_LOG to false
+    }
+}
 
 class LutRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -21,7 +45,14 @@ class LutRepository(context: Context) {
             ?.filter { it.isFile && it.name.endsWith(".cube", ignoreCase = true) }
             ?.mapNotNull { file ->
                 runCatching {
-                    LutMeta(file.name, file.name.removeSuffix(".cube"), readSize(file))
+                    val (inputType, explicit) = inferLutInputType(file.name)
+                    LutMeta(
+                        fileName = file.name,
+                        displayName = file.name.removeSuffix(".cube"),
+                        size = readSize(file),
+                        inputLogType = inputType,
+                        inputExplicit = explicit,
+                    )
                 }.getOrNull()
             }
             ?.sortedBy { it.displayName.lowercase() }
@@ -52,7 +83,7 @@ class LutRepository(context: Context) {
 
     /**
      * Reads a .cube from a content URI, validates it, and stores a private copy.
-     * The first release intentionally accepts only D-Log -> Rec.709 SDR, 33^3 LUTs.
+     * v0.3.0 accepts D-Log / D-Log2 -> Rec.709 SDR LUTs of size 33 or 65.
      */
     fun importFromUri(uri: Uri): LutMeta {
         val displayName = queryDisplayName(uri) ?: "look.cube"
@@ -60,11 +91,9 @@ class LutRepository(context: Context) {
         if (!normalized.endsWith(".cube")) {
             throw LutParseException("请选择 .cube 文件")
         }
-        if (normalized.contains("d-log2") || normalized.contains("dlog2") ||
-            normalized.contains("d-log m") || normalized.contains("dlog m") ||
-            normalized.contains("d-log-m")
-        ) {
-            throw LutParseException("第一版只支持 D-Log → Rec.709 SDR 的 LUT，D-Log2 等类型后续版本再加入")
+        val (inputType, explicit) = inferLutInputType(normalized)
+        if (inputType == LogType.OTHER) {
+            throw LutParseException("暂不支持 D-Log M 的 LUT，目前支持 D-Log 与 D-Log2 → Rec.709 SDR")
         }
         val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw LutParseException("无法读取 LUT 文件")
@@ -75,8 +104,10 @@ class LutRepository(context: Context) {
             throw LutParseException("已存在同名 LUT「$name」，请先删除后再导入")
         }
         val lut = CubeLutParser.parse(name, bytes)
-        if (lut.size != 33) {
-            throw LutParseException("第一版仅支持 33×33×33 的 3D LUT，当前为 ${lut.size}×${lut.size}×${lut.size}")
+        if (lut.size != 33 && lut.size != 65) {
+            throw LutParseException(
+                "仅支持 33×33×33 或 65×65×65 的 3D LUT，当前为 ${lut.size}×${lut.size}×${lut.size}",
+            )
         }
         val target = File(directory, safeFileName)
         val temp = File(directory, "$safeFileName.tmp")
@@ -85,7 +116,13 @@ class LutRepository(context: Context) {
             temp.delete()
             throw LutParseException("保存 LUT 失败")
         }
-        return LutMeta(target.name, name, lut.size)
+        return LutMeta(
+            fileName = target.name,
+            displayName = name,
+            size = lut.size,
+            inputLogType = inputType,
+            inputExplicit = explicit,
+        )
     }
 
     private fun queryDisplayName(uri: Uri): String? {

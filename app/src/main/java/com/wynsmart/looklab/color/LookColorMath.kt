@@ -1,13 +1,19 @@
 package com.wynsmart.looklab.color
 
+import com.wynsmart.looklab.media.LogType
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
  * D-Log/D-Gamut constants follow DJI's published D-Log/D-Gamut white paper and
- * the OpenColorIO ACES config transform for DJI D-Log (version 1). The D-Log2
- * curve is intentionally not included in v0.2.0.
+ * the OpenColorIO ACES config transform for DJI D-Log (version 1).
+ *
+ * D-Log2 / D-Gamut2 constants follow the DCTL published by DJI and quoted in
+ * aces-aswf/aces-input-and-colorspaces#36. The D-Log2 HDR gain, soft knee and
+ * chroma compression follow the reference HLG pipeline in cnstark/dlog-grader
+ * (MIT), from which the D-Gamut2 -> BT.2020 matrix below is also taken.
  */
 object LookColorMath {
     const val DLOG_LOG_BREAK = 0.14f
@@ -25,6 +31,27 @@ object LookColorMath {
         0.024632264f, 1.186605371f, -0.211237636f,
         -0.017916077f, -0.114308558f, 1.132224635f,
     )
+
+    // D-Log2 inverse curve constants (DJI DCTL).
+    const val DLOG2_H = 475f
+    const val DLOG2_A = 16.285770761945304f
+    private const val DLOG2_K1 = 0.059439938321493f
+    private const val DLOG2_B1 = 0.304985337243402f
+    private const val DLOG2_K2 = 2.960935245492250f
+    private const val DLOG2_B2 = 0.148314799066323f
+    private const val DLOG2_LINEAR_BREAK_1 = 0.18f
+    private const val DLOG2_LINEAR_BREAK_2 = 0.028961695254132f
+    private val DLOG2_LOG_SCALE = DLOG2_H / (2f.pow(DLOG2_A) - 1f)
+
+    // D-Gamut2 (D65) -> BT.2020 (D65), columns from the D-Log2 DCTL.
+    val D_GAMUT2_TO_BT2020 = floatArrayOf(
+        1.098802168139f, -0.024111347891f, -0.074690820248f,
+        -0.057361131050f, 1.248432299240f, -0.191071168190f,
+        0.001517723000f, -0.033032375409f, 1.031514652408f,
+    )
+
+    /** Reference exposure gain applied after the D-Log2 print-style decode for HLG. */
+    const val DLOG2_HDR_GAIN = 0.265f
 
     // BT.2020 linear RGB -> BT.709 linear RGB (D65).
     val BT2020_TO_BT709 = floatArrayOf(
@@ -46,6 +73,23 @@ object LookColorMath {
             (value - DLOG_TOE_OFFSET) / DLOG_TOE_SLOPE
         } else {
             (10f.pow((value - DLOG_LOG_OFFSET) / DLOG_LOG_SLOPE) - DLOG_LIN_OFFSET) / DLOG_LIN_SLOPE
+        }
+    }
+
+    /**
+     * DJI D-Log2 inverse transfer. The final linear value is scene-linear and is
+     * not clamped; the HDR pipeline clamps and tone maps after the gamut matrix.
+     */
+    fun dlog2ToLinear(encoded: Float): Float {
+        val value = encoded.coerceIn(0f, 1f)
+        return when {
+            value >= DLOG2_B1 -> {
+                DLOG2_LOG_SCALE * (2f.pow(DLOG2_A * value) - 1f)
+            }
+            value >= DLOG2_B2 -> {
+                2f.pow((value - DLOG2_B1) / DLOG2_K1 + log2(DLOG2_LINEAR_BREAK_1))
+            }
+            else -> (value - DLOG2_B2) / DLOG2_K2 + DLOG2_LINEAR_BREAK_2
         }
     }
 
@@ -80,13 +124,22 @@ object LookColorMath {
      * This is the CPU twin of the GLSL shader used for export and is used for
      * approximate HDR previews on an SDR screen.
      */
-    fun dlogRgbToHlgSceneLinear(r: Float, g: Float, b: Float): FloatArray {
-        val lr = dlogToLinear(r)
-        val lg = dlogToLinear(g)
-        val lb = dlogToLinear(b)
-        var br = D_GAMUT_TO_BT2020[0] * lr + D_GAMUT_TO_BT2020[1] * lg + D_GAMUT_TO_BT2020[2] * lb
-        var bg = D_GAMUT_TO_BT2020[3] * lr + D_GAMUT_TO_BT2020[4] * lg + D_GAMUT_TO_BT2020[5] * lb
-        var bb = D_GAMUT_TO_BT2020[6] * lr + D_GAMUT_TO_BT2020[7] * lg + D_GAMUT_TO_BT2020[8] * lb
+    fun dlogRgbToHlgSceneLinear(r: Float, g: Float, b: Float): FloatArray =
+        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG)
+
+    fun dlog2RgbToHlgSceneLinear(r: Float, g: Float, b: Float): FloatArray =
+        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG2)
+
+    private fun rgbToHlgSceneLinear(r: Float, g: Float, b: Float, logType: LogType): FloatArray {
+        val dlog2 = logType == LogType.D_LOG2
+        val lr = if (dlog2) dlog2ToLinear(r) else dlogToLinear(r)
+        val lg = if (dlog2) dlog2ToLinear(g) else dlogToLinear(g)
+        val lb = if (dlog2) dlog2ToLinear(b) else dlogToLinear(b)
+        val matrix = if (dlog2) D_GAMUT2_TO_BT2020 else D_GAMUT_TO_BT2020
+        val gain = if (dlog2) DLOG2_HDR_GAIN else 1f
+        var br = (matrix[0] * lr + matrix[1] * lg + matrix[2] * lb) * gain
+        var bg = (matrix[3] * lr + matrix[4] * lg + matrix[5] * lb) * gain
+        var bb = (matrix[6] * lr + matrix[7] * lg + matrix[8] * lb) * gain
 
         val y = BT2020_LUMA_R * br + BT2020_LUMA_G * bg + BT2020_LUMA_B * bb
         val targetY = softKnee(maxOf(y, 0f))
@@ -110,34 +163,20 @@ object LookColorMath {
      * approximation, used for frame previews.
      */
     fun fillHdrPreview(r: Float, g: Float, b: Float, out: FloatArray) {
-        val lr = dlogToLinear(r)
-        val lg = dlogToLinear(g)
-        val lb = dlogToLinear(b)
-        var br = D_GAMUT_TO_BT2020[0] * lr + D_GAMUT_TO_BT2020[1] * lg + D_GAMUT_TO_BT2020[2] * lb
-        var bg = D_GAMUT_TO_BT2020[3] * lr + D_GAMUT_TO_BT2020[4] * lg + D_GAMUT_TO_BT2020[5] * lb
-        var bb = D_GAMUT_TO_BT2020[6] * lr + D_GAMUT_TO_BT2020[7] * lg + D_GAMUT_TO_BT2020[8] * lb
-        val y = BT2020_LUMA_R * br + BT2020_LUMA_G * bg + BT2020_LUMA_B * bb
-        val targetY = softKnee(maxOf(y, 0f))
-        val cr = br - y
-        val cg = bg - y
-        val cb = bb - y
-        val upper = maxOf(cr, cg, cb) / maxOf(1f - targetY, 1e-6f)
-        val lower = -minOfOf(cr, cg, cb) / maxOf(targetY, 1e-6f)
-        val reach = maxOf(upper, lower)
-        val scale = if (reach > 0.8f) softKnee(reach) / reach else 1f
-        br = (targetY + cr * scale).coerceIn(0f, 1f)
-        bg = (targetY + cg * scale).coerceIn(0f, 1f)
-        bb = (targetY + cb * scale).coerceIn(0f, 1f)
+        fillHdrPreview(r, g, b, out, LogType.D_LOG)
+    }
 
-        val tr = (BT2020_TO_BT709[0] * br + BT2020_TO_BT709[1] * bg + BT2020_TO_BT709[2] * bb)
-            .coerceIn(0f, 1f)
-        val tg = (BT2020_TO_BT709[3] * br + BT2020_TO_BT709[4] * bg + BT2020_TO_BT709[5] * bb)
-            .coerceIn(0f, 1f)
-        val tb = (BT2020_TO_BT709[6] * br + BT2020_TO_BT709[7] * bg + BT2020_TO_BT709[8] * bb)
-            .coerceIn(0f, 1f)
-        out[0] = srgbOetf(tr)
-        out[1] = srgbOetf(tg)
-        out[2] = srgbOetf(tb)
+    /**
+     * Allocation-free preview version of the Log -> HLG -> SDR display
+     * approximation, used for frame previews. D-Log2 selects its own curve,
+     * gamut matrix and the 0.265 HDR gain.
+     */
+    fun fillHdrPreview(r: Float, g: Float, b: Float, out: FloatArray, logType: LogType) {
+        val scene = rgbToHlgSceneLinear(r, g, b, logType)
+        val display = hlgSceneLinearToDisplaySdr(scene[0], scene[1], scene[2])
+        out[0] = display[0]
+        out[1] = display[1]
+        out[2] = display[2]
     }
 
     /**

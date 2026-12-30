@@ -15,6 +15,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 | --- | --- | --- |
 | [000](000-overview.md) | 产品概览 | Draft |
 | [001](001-lut-batch-export.md) | LUT 调色与批量导出 | In Review |
+| [002](002-dlog2-support.md) | D-Log2 支持 | Implemented（D-Log2 HDR 待真机） |
 
 版本路线见 [ROADMAP.md](ROADMAP.md)。
 
@@ -25,6 +26,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 - [v0.2.0 实现与验证记录](notes/v0.2.0-validation.md)：实现范围、模拟器验证结果和待真机验证项。
 - [v0.2.1 码率控制修复与验证记录](notes/v0.2.1-validation.md)：CBR/VBR 码率控制修复和实际码率展示的验证。
 - [LUT 强度](notes/lut-strength.md)：LUT 混合比例的含义、D-Log 混合的注意事项；规划进基础调色。
+- [v0.3.0 实现与验证记录](notes/v0.3.0-validation.md)：D-Log2 支持、模拟器验证结果与待真机验证项（实现完成后补全）。
 
 ## 状态
 

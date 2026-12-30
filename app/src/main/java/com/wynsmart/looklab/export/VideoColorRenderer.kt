@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.Surface
 import com.wynsmart.looklab.color.LookColorMath
 import com.wynsmart.looklab.lut.Lut3D
+import com.wynsmart.looklab.media.LogType
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -38,6 +39,7 @@ class VideoColorRenderer(
     outputBitDepth: Int,
     private val mode: ExportMode,
     lut: Lut3D?,
+    private val logType: LogType = LogType.D_LOG,
 ) {
     private val tag = "LookLabRenderer"
     private val frameLock = Object()
@@ -140,7 +142,7 @@ class VideoColorRenderer(
             uploadLut(lut)
         }
 
-        program = createProgram(buildFragmentShader(mode == ExportMode.HDR))
+        program = createProgram(buildFragmentShader(mode == ExportMode.HDR, logType))
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
         texCoordLocation = GLES20.glGetAttribLocation(program, "aTexCoord")
         texMatrixLocation = GLES20.glGetUniformLocation(program, "uTexMatrix")
@@ -285,8 +287,9 @@ class VideoColorRenderer(
         return shader
     }
 
-    private fun buildFragmentShader(hdr: Boolean): String {
-        val matrix = LookColorMath.D_GAMUT_TO_BT2020
+    private fun buildFragmentShader(hdr: Boolean, logType: LogType): String {
+        val dlog2 = logType == LogType.D_LOG2
+        val matrix = if (dlog2) LookColorMath.D_GAMUT2_TO_BT2020 else LookColorMath.D_GAMUT_TO_BT2020
         fun row(row: Int): String = String.format(
             Locale.US,
             "%.9ff, %.9ff, %.9ff",
@@ -301,6 +304,24 @@ class VideoColorRenderer(
             """
                 vec3 color = clamp((v - uLutMin) / max(uLutMax - uLutMin, vec3(1e-5)), 0.0, 1.0);
                 color = texture(uLut, color).rgb;
+            """.trimIndent()
+        } else if (dlog2) {
+            """
+                vec3 linear = vec3(dlog2ToLinear(v.r), dlog2ToLinear(v.g), dlog2ToLinear(v.b));
+                vec3 bt = vec3(
+                    dot(vec3($matrixRow0), linear),
+                    dot(vec3($matrixRow1), linear),
+                    dot(vec3($matrixRow2), linear)
+                ) * ${String.format(Locale.US, "%.9ff", LookColorMath.DLOG2_HDR_GAIN)};
+                float luma = dot(bt, vec3(0.2627, 0.6780, 0.0593));
+                float targetY = softKnee(max(luma, 0.0));
+                vec3 chroma = bt - luma;
+                float upper = max(max(chroma.r, chroma.g), chroma.b) / max(1.0 - targetY, 1e-6);
+                float lower = -min(min(chroma.r, chroma.g), chroma.b) / max(targetY, 1e-6);
+                float reach = max(upper, lower);
+                float scale = reach > 0.8 ? softKnee(reach) / reach : 1.0;
+                vec3 btToneMapped = clamp(vec3(targetY) + chroma * scale, 0.0, 1.0);
+                vec3 color = vec3(hlgOetf(btToneMapped.r), hlgOetf(btToneMapped.g), hlgOetf(btToneMapped.b));
             """.trimIndent()
         } else {
             """
@@ -338,6 +359,24 @@ class VideoColorRenderer(
             float dlogToLinear(float x) {
                 if (x < 0.14) return (x - 0.0929) / 6.025;
                 return (pow(10.0, (x - 0.58455504907396) / 0.256662970719888) - 0.0108) / 0.9892;
+            }
+
+            float dlog2ToLinear(float x) {
+                const float dlog2H = 475.0;
+                const float dlog2A = 16.285770761945304;
+                const float dlog2K1 = 0.059439938321493;
+                const float dlog2B1 = 0.304985337243402;
+                const float dlog2K2 = 2.960935245492250;
+                const float dlog2B2 = 0.148314799066323;
+                const float dlog2Limit1 = 0.18;
+                const float dlog2Limit2 = 0.028961695254132;
+                if (x >= dlog2B1) {
+                    return dlog2H / (exp2(dlog2A) - 1.0) * (exp2(dlog2A * x) - 1.0);
+                }
+                if (x >= dlog2B2) {
+                    return exp2((x - dlog2B1) / dlog2K1 + log2(dlog2Limit1));
+                }
+                return (x - dlog2B2) / dlog2K2 + dlog2Limit2;
             }
 
             float softKnee(float value) {

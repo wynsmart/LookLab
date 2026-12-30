@@ -69,7 +69,7 @@ object PreviewGenerator {
                 val g = ((pixel shr 8) and 0xFF) / 255f
                 val b = (pixel and 0xFF) / 255f
                 if (hdrPreview) {
-                    LookColorMath.fillHdrPreview(r, g, b, out)
+                    LookColorMath.fillHdrPreview(r, g, b, out, video.logType)
                 } else {
                     lut!!.sample(r, g, b, out)
                 }
@@ -80,7 +80,7 @@ object PreviewGenerator {
             }
             bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
             val note = if (hdrPreview) {
-                "HDR 预览：内置 D-Log → HLG 管线的 SDR 显示近似，不代表 HDR 成片的最终观感。"
+                "HDR 预览：内置 ${video.logType.label} → HLG 管线的 SDR 显示近似，不代表 HDR 成片的最终观感。"
             } else {
                 "SDR 预览：套用 ${lut?.name.orEmpty()} 后的画面（约 ${"%.1f".format(timeUs / 1_000_000.0)} 秒处）。"
             }

@@ -15,6 +15,7 @@ import com.wynsmart.looklab.lut.Lut3D
 import com.wynsmart.looklab.lut.LutMeta
 import com.wynsmart.looklab.lut.LutRepository
 import com.wynsmart.looklab.media.VideoInfo
+import com.wynsmart.looklab.media.LogType
 import com.wynsmart.looklab.media.VideoProbe
 import com.wynsmart.looklab.settings.OutputDirectory
 import com.wynsmart.looklab.settings.OutputDirectorySettings
@@ -91,6 +92,20 @@ data class WorkbenchUiState(
 ) {
     val selectedLut: LutMeta?
         get() = luts.firstOrNull { it.fileName == selectedLutFileName }
+
+    /** Log type of the current batch; empty when no supported video has been added. */
+    val batchLogType: LogType?
+        get() = videos.firstOrNull()?.logType?.takeIf {
+            it == LogType.D_LOG || it == LogType.D_LOG2
+        }
+
+    /** True when an SDR export/preview would feed Log A into a LUT for Log B. */
+    val selectedLutMismatch: Boolean
+        get() {
+            val lut = selectedLut ?: return false
+            val batch = batchLogType ?: return false
+            return !LogBatchPolicy.lutMatchesBatch(mode, batch, lut.inputLogType)
+        }
 }
 
 class WorkbenchViewModel(application: Application) : AndroidViewModel(application) {
@@ -136,12 +151,19 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val meta = repository.importFromUri(uri)
-                repository.select(meta.fileName)
+                val batchLog = _state.value.batchLogType
+                val canSelect = LogBatchPolicy.canAutoSelectLut(batchLog, meta.inputLogType)
+                if (canSelect) repository.select(meta.fileName)
                 refreshLuts()
                 _state.update {
                     it.copy(
-                        selectedLutFileName = meta.fileName,
-                        message = "已按 D-Log → Rec.709 SDR 导入「${meta.displayName}」",
+                        selectedLutFileName = if (canSelect) meta.fileName else it.selectedLutFileName,
+                        message = if (canSelect) {
+                            "已导入「${meta.displayName}」（${meta.inputLabel} · ${meta.size}³），仅用于 SDR 导出"
+                        } else {
+                            "已导入「${meta.displayName}」（${meta.inputLabel} · ${meta.size}³）；" +
+                                "当前批次为 ${batchLog?.label}，未自动选中"
+                        },
                     )
                 }
             } catch (e: Exception) {
@@ -229,10 +251,23 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 try {
                     val info = VideoProbe.probe(app, uri)
                     if (info.supported) {
-                        existing.add(uri.toString())
-                        _state.update { current ->
-                            if (current.videos.any { it.uri == uri }) current
-                            else current.copy(videos = current.videos + info)
+                        val batchLog = _state.value.videos.firstOrNull()?.logType
+                        if (!LogBatchPolicy.canAddToBatch(batchLog, info.logType)) {
+                            _state.update { current ->
+                                current.copy(
+                                    rejected = current.rejected + RejectedVideo(
+                                        info.displayName,
+                                        "同一批次只支持一种 Log 类型：当前批次为 ${batchLog?.label}，" +
+                                            "该视频为 ${info.logType.label}，请分批处理",
+                                    ),
+                                )
+                            }
+                        } else {
+                            existing.add(uri.toString())
+                            _state.update { current ->
+                                if (current.videos.any { it.uri == uri }) current
+                                else current.copy(videos = current.videos + info)
+                            }
                         }
                     } else {
                         _state.update { current ->
@@ -281,9 +316,11 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val current = _state.value
         val message = when {
             current.isExporting -> "正在导出中，请先等待或取消当前任务"
-            current.videos.isEmpty() -> "请先添加 D-Log 视频"
+            current.videos.isEmpty() -> "请先添加 D-Log 或 D-Log2 视频"
             current.mode == ExportMode.SDR && current.selectedLut == null ->
                 "SDR 导出需要先选择一个 LUT"
+            current.mode == ExportMode.SDR && current.selectedLutMismatch ->
+                lutMismatchMessage(current)
             current.mode == ExportMode.HDR && !current.hdrSupported ->
                 "此设备不支持真 HDR 编码（需要 HEVC Main10 编码器）"
             else -> null
@@ -303,6 +340,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val current = _state.value
         if (current.isExporting || current.videos.isEmpty()) return
         if (current.mode == ExportMode.SDR && current.selectedLut == null) return
+        if (current.mode == ExportMode.SDR && current.selectedLutMismatch) return
         val jobs = current.videos.map { video ->
             ExportJob(
                 id = UUID.randomUUID().toString(),
@@ -462,9 +500,16 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openPreview(video: VideoInfo, requestedTimeUs: Long? = null) {
         val current = _state.value
-        if (current.mode == ExportMode.SDR && current.selectedLut == null) {
-            _state.update { it.copy(message = "SDR 预览需要先选择一个 LUT") }
-            return
+        if (current.mode == ExportMode.SDR) {
+            val message = when {
+                current.selectedLut == null -> "SDR 预览需要先选择一个 LUT"
+                current.selectedLutMismatch -> lutMismatchMessage(current)
+                else -> null
+            }
+            if (message != null) {
+                _state.update { it.copy(message = message) }
+                return
+            }
         }
         val durationUs = video.durationUs.coerceAtLeast(0L)
         val timeUs = (requestedTimeUs ?: minOf(1_000_000L, durationUs / 3))
@@ -529,5 +574,16 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     fun closePreview() {
         previewRequestId++
         _state.update { it.copy(preview = null) }
+    }
+
+    private fun lutMismatchMessage(state: WorkbenchUiState): String {
+        val lut = state.selectedLut
+        val batch = state.batchLogType
+        return if (lut != null && batch != null) {
+            "当前批次是 ${batch.label}，但所选 LUT「${lut.displayName}」用于 ${lut.inputLogType.label}；" +
+                "请选择输入类型匹配的 LUT"
+        } else {
+            "所选 LUT 的输入类型与当前批次不一致，请选择匹配的 LUT"
+        }
     }
 }

@@ -1,6 +1,6 @@
 # LookLab
 
-面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.2.1 支持 **D-Log 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
+面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.3.0 支持 **D-Log / D-Log2 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
 
 ![LookLab 自动更新界面](docs/screenshot.png)
 
@@ -9,15 +9,15 @@
 - 目标系统：Android 15（API 35）
 - GitHub：<https://github.com/wynsmart/LookLab>
 
-## 当前功能（v0.2.1）
+## 当前功能（v0.3.0）
 
 ### 调色与导出
 
-- **LUT 库**：从系统文件选择器导入外部 `.cube` 文件，第一版支持 D-Log → Rec.709 SDR、33×33×33 的 3D LUT；可查看、选择和删除。
-- **D-Log 视频**：一次添加多个视频，读取并显示分辨率、帧率、码率、编码、时长、音频、拍摄时间和 Log 类型；非 D-Log、D-Log2 等暂不支持的素材不会进入批次，并显示原因。
-- **预览**：SDR 预览套用所选 LUT；HDR 预览使用内置 D-Log → HLG 管线。支持拖动时间定位到不同帧，不支持实时播放。
-- **SDR 导出**：使用所选 LUT，输出 Rec.709 SDR、HEVC/H.264 硬件编码。每个视频保留自己的分辨率、帧率、时长、视频流平均码率和音频；码率优先使用 CBR，设备不支持时回退 VBR。
-- **真 HDR 导出**：使用内置 D-Log → HLG 管线，不使用 SDR LUT；输出 10-bit HEVC Main10、BT.2020、HLG。设备没有 HEVC Main10 HDR 编码器时，HDR 选项会在导出前禁用并说明原因。
+- **LUT 库**：从系统文件选择器导入外部 `.cube` 文件，支持 D-Log / D-Log2 → Rec.709 SDR、33³ 与 65³ 的 3D LUT；可查看、选择和删除。输入类型按文件名识别并显示，D-Log M 等类型继续拒绝并说明。
+- **D-Log / D-Log2 视频**：一次添加多个同一 Log 类型的视频，读取并显示分辨率、帧率、码率、编码、时长、音频、拍摄时间和 Log 类型。同一批次只允许一种 Log 类型，混入另一种时被拒绝并说明；其他 Log 或未识别素材不会进入批次。
+- **预览**：SDR 预览使用输入类型与批次匹配的 LUT；HDR 预览按素材类型使用内置 D-Log → HLG 或 D-Log2 → HLG 管线。支持拖动时间定位到不同帧，不支持实时播放。
+- **SDR 导出**：使用匹配的 LUT，输出 Rec.709 SDR、HEVC/H.264 硬件编码。LUT 输入类型与批次不一致时会明确警告并阻止预览/导出。每个视频保留自己的分辨率、帧率、时长、视频流平均码率和音频；码率优先使用 CBR，设备不支持时回退 VBR。
+- **真 HDR 导出**：使用内置 D-Log 或 D-Log2 → HLG 管线，不使用 SDR LUT；输出 10-bit HEVC Main10、BT.2020、HLG。D-Log2 使用 DJI DCTL 的 D-Log2 / D-Gamut2 变换和参考 HLG 管线。设备没有 HEVC Main10 HDR 编码器时，HDR 选项会在导出前禁用并说明原因。
 - **批量任务**：逐项显示进度、状态和失败原因；支持取消、失败重试；单项失败不影响其他视频；完成后显示编码、码率模式、目标码率和实际码率。
 - **源参数只读**：导出确认界面只能确认源参数，不提供分辨率、帧率、比特率、编码器或质量选项。
 - **输出安全**：不修改源文件；不覆盖已有成片；失败或取消不留下半成品。
@@ -43,12 +43,13 @@
 
 ## 当前版本范围与限制
 
-- 第一版只支持 **D-Log（第一代）**；D-Log2、D-Log M 及其他 Log 类型后续再加入。
-- LUT 仅支持 **33³ 的 3D `.cube`**，并按 **D-Log → Rec.709 SDR** 使用；65³ 和 D-Log2 LUT 后续版本再加入。
-- HDR 第一版采用 **HLG**；HDR10 后续版本再评估。HDR 输出不使用 Rec.709 LUT。
+- 视频支持 **D-Log 与 D-Log2**；D-Log M 及其他 Log 类型暂不支持。同一批次只允许一种 Log 类型，并使用一个匹配的 LUT。
+- LUT 支持 **D-Log / D-Log2 → Rec.709 SDR** 的 **33³ 与 65³** `.cube`。输入类型按文件名识别；文件名未标注类型的旧 LUT 继续按 D-Log 使用，界面标记为“D-Log（未标注）”。
+- HDR 采用 **HLG**；HDR10 不在 v0.3.0 中，保留为未排期候选。HDR 输出不使用 Rec.709 LUT。
+- D-Log2 HDR 的最终观感与 4K HEVC Main10 真机导出需要在 Xiaomi 14 Ultra 上验证；模拟器只验证了识别、队列规则和 SDR 链路。
 - **批量导出目前需要保持应用在前台**；后台持续任务和通知栏进度还未实现。
-- 8-bit D-Log 源视频可以选择 HDR，但界面会提示高光层次和渐变受源素材限制；真 HDR 建议使用 10-bit D-Log。
-- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.2.1 范围内。
+- 8-bit D-Log / D-Log2 源视频可以选择 HDR，但界面会提示高光层次和渐变受源素材限制；真 HDR 建议使用 10-bit Log。
+- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.3.0 范围内。
 - 厂商私有 data 轨道不保留；`udta` 中的封面图和缩略图会保留。
 - 音频当前只做原样复制（目标素材为 DJI 常见的 AAC）；未实现其他音频编码的转码回退。
 
@@ -56,10 +57,10 @@
 
 - 硬件视频解码与编码：`MediaCodec`（优先 HEVC，必要时回退 H.264；HDR 固定 HEVC Main10）。
 - 码率控制：目标为源视频流平均码率，优先 CBR，CBR 不可用时回退 VBR；任务卡片显示目标与实际码率。
-- 调色：OpenGL ES 3.0 零拷贝管线：解码到 `SurfaceTexture`，GPU 着色器做 3D LUT 或 D-Log → HLG 变换，再写入编码器输入 Surface。
-- LUT：33³ 3D 纹理，线性采样；D-Log → HLG 使用 DJI 公开的 D-Log / D-Gamut 资料。
+- 调色：OpenGL ES 3.0 零拷贝管线：解码到 `SurfaceTexture`，GPU 着色器做 3D LUT 或按实际 Log 类型做 D-Log / D-Log2 → HLG 变换，再写入编码器输入 Surface。
+- LUT：33³ 与 65³ 3D 纹理，线性采样；D-Log → HLG 使用 DJI 公开的 D-Log / D-Gamut 资料，D-Log2 → HLG 使用 DJI DCTL 的曲线与 D-Gamut2 矩阵，以及公开参考实现中的 HLG 增益/色调映射参数。
 - 元数据：导出完成后重写 MP4 容器，保留源时间、旋转、`udta` 与 DJI mdta 标签；必要时同步修正 `stco`/`co64` chunk offset。
-- 单元测试覆盖 `.cube` 解析、D-Log 反曲线、HLG OETF 和基础色彩数学。
+- 单元测试覆盖 `.cube` 解析（含 65³）、D-Log / D-Log2 反曲线、D-Gamut2 矩阵、HLG OETF 和基础色彩数学；LUT 输入类型推断、批次单一 Log 与 SDR/HDR 的 LUT 匹配规则也有单测。
 
 ## 自动更新流程
 
@@ -140,7 +141,7 @@ app/src/main/java/com/wynsmart/looklab/
   update/UpdateManager.kt         GitHub Release、下载、校验、安装
   lut/                            .cube 解析、LUT 模型与存储
   media/                          视频参数探测、MP4 元数据读取与回写
-  color/                          D-Log / HLG 色彩数学
+  color/                          D-Log / D-Log2 / HLG 色彩数学
   export/                         MediaCodec + OpenGL 导出引擎、预览、输出发布
   settings/                       应用设置（输出目录与持久化权限）
   workbench/                      调色工作台状态与任务队列
@@ -159,6 +160,7 @@ scripts/
 docs/
   RELEASE_NOTES_TEMPLATE.md      Release Notes 模板
   RELEASE_NOTES_v0.2.1.md        v0.2.1 发布说明
+  RELEASE_NOTES_v0.3.0.md        v0.3.0 发布说明
   specs/                         spec、路线图和实现验证记录
 version.properties               版本号唯一来源
 ```
@@ -169,8 +171,10 @@ version.properties               版本号唯一来源
 
 - [000 产品概览](docs/specs/000-overview.md)
 - [001 LUT 调色与批量导出](docs/specs/001-lut-batch-export.md)
+- [002 D-Log2 支持](docs/specs/002-dlog2-support.md)
 - [版本路线](docs/specs/ROADMAP.md)
 - [v0.2.0 实现与验证记录](docs/specs/notes/v0.2.0-validation.md)
 - [v0.2.1 码率控制修复与验证记录](docs/specs/notes/v0.2.1-validation.md)
+- [v0.3.0 D-Log2 实现与验证记录](docs/specs/notes/v0.3.0-validation.md)
 
-后续可以继续加入：D-Log2、基础调色、面向 Xiaomi 14 Ultra 的拍摄与色彩工作流、预设分享与云同步。
+后续可以继续加入：基础调色、HDR10、D-Log M、面向 Xiaomi 14 Ultra 的拍摄与色彩工作流、预设分享与云同步。

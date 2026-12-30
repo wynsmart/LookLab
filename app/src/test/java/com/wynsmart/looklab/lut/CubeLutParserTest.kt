@@ -93,4 +93,16 @@ class CubeLutParserTest {
         assertEquals(2, lut.size)
         assertEquals(24, lut.data.size)
     }
+
+    @Test
+    fun parsesSize65AndSamples() {
+        val lut = CubeLutParser.parse("identity65", identityCube(65))
+        assertEquals(65, lut.size)
+        assertEquals(65 * 65 * 65 * 3, lut.data.size)
+        val out = FloatArray(3)
+        lut.sample(0.3f, 0.6f, 0.9f, out)
+        assertEquals(0.3f, out[0], 1e-4f)
+        assertEquals(0.6f, out[1], 1e-4f)
+        assertEquals(0.9f, out[2], 1e-4f)
+    }
 }

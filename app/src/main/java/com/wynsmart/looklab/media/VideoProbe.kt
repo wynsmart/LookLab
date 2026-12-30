@@ -9,11 +9,11 @@ import android.provider.OpenableColumns
 import java.util.Locale
 import kotlin.math.max
 
-enum class LogType {
-    D_LOG,
-    D_LOG2,
-    OTHER,
-    UNKNOWN,
+enum class LogType(val label: String) {
+    D_LOG("D-Log"),
+    D_LOG2("D-Log2"),
+    OTHER("其他 Log"),
+    UNKNOWN("未识别 Log"),
 }
 
 data class VideoInfo(
@@ -125,16 +125,15 @@ object VideoProbe {
             val (logType, logSource) = detectLog(colorGamma, displayName)
             val supported = when {
                 videoFormat == null -> false
-                logType == LogType.D_LOG2 -> false
-                logType == LogType.OTHER -> false
-                logType == LogType.UNKNOWN -> false
-                else -> true
+                logType == LogType.D_LOG || logType == LogType.D_LOG2 -> true
+                else -> false
             }
             val unsupportedReason = when {
                 videoFormat == null -> "找不到可解码的视频轨道"
-                logType == LogType.D_LOG2 -> "第一版只支持 D-Log，D-Log2 后续版本再加入"
-                logType == LogType.OTHER -> "检测到其他 Log 类型（${colorGamma ?: "未知"}），第一版只支持 D-Log"
-                logType == LogType.UNKNOWN -> "未识别为 D-Log 视频（缺少 DJI Log 元数据或文件名标记）"
+                logType == LogType.OTHER ->
+                    "检测到其他 Log 类型（${colorGamma ?: "未知"}），目前只支持 D-Log 与 D-Log2"
+                logType == LogType.UNKNOWN ->
+                    "未识别为 D-Log 或 D-Log2 视频（缺少 DJI Log 元数据或文件名标记）"
                 else -> null
             }
 

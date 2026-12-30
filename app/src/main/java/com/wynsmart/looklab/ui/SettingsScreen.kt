@@ -200,7 +200,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "D-Log 视频调色与批量导出",
+                            text = "D-Log / D-Log2 视频调色与批量导出",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
