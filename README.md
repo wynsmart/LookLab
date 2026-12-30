@@ -2,6 +2,8 @@
 
 面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.1.0 只实现了第一个基础能力：**应用内自动更新**。
 
+![LookLab 自动更新界面](docs/screenshot.png)
+
 - 包名：`com.wynsmart.looklab`
 - 最低系统：Android 8.0（API 26）
 - 目标系统：Android 15（API 35）
