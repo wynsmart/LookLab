@@ -1,6 +1,6 @@
 # LookLab
 
-面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.2.0 支持 **D-Log 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
+面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.2.1 支持 **D-Log 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
 
 ![LookLab 自动更新界面](docs/screenshot.png)
 
@@ -9,16 +9,16 @@
 - 目标系统：Android 15（API 35）
 - GitHub：<https://github.com/wynsmart/LookLab>
 
-## 当前功能（v0.2.0）
+## 当前功能（v0.2.1）
 
 ### 调色与导出
 
 - **LUT 库**：从系统文件选择器导入外部 `.cube` 文件，第一版支持 D-Log → Rec.709 SDR、33×33×33 的 3D LUT；可查看、选择和删除。
 - **D-Log 视频**：一次添加多个视频，读取并显示分辨率、帧率、码率、编码、时长、音频、拍摄时间和 Log 类型；非 D-Log、D-Log2 等暂不支持的素材不会进入批次，并显示原因。
 - **预览**：SDR 预览套用所选 LUT；HDR 预览使用内置 D-Log → HLG 管线。支持拖动时间定位到不同帧，不支持实时播放。
-- **SDR 导出**：使用所选 LUT，输出 Rec.709 SDR、HEVC/H.264 硬件编码。每个视频保留自己的分辨率、帧率、时长、视频流平均码率和音频。
+- **SDR 导出**：使用所选 LUT，输出 Rec.709 SDR、HEVC/H.264 硬件编码。每个视频保留自己的分辨率、帧率、时长、视频流平均码率和音频；码率优先使用 CBR，设备不支持时回退 VBR。
 - **真 HDR 导出**：使用内置 D-Log → HLG 管线，不使用 SDR LUT；输出 10-bit HEVC Main10、BT.2020、HLG。设备没有 HEVC Main10 HDR 编码器时，HDR 选项会在导出前禁用并说明原因。
-- **批量任务**：逐项显示进度、状态和失败原因；支持取消、失败重试；单项失败不影响其他视频。
+- **批量任务**：逐项显示进度、状态和失败原因；支持取消、失败重试；单项失败不影响其他视频；完成后显示编码、码率模式、目标码率和实际码率。
 - **源参数只读**：导出确认界面只能确认源参数，不提供分辨率、帧率、比特率、编码器或质量选项。
 - **输出安全**：不修改源文件；不覆盖已有成片；失败或取消不留下半成品。
 - **元数据保留**：成片保留源视频的拍摄时间（写入 movie/track/media header）、旋转矩阵、DJI 相机元数据和 `udta` 中的封面/缩略图等内容；`com.dji.camera.ColorGammaSxS` 会更新为 `Rec.709` 或 `Rec.2100 HLG`。音频原样复制。
@@ -47,13 +47,14 @@
 - HDR 第一版采用 **HLG**；HDR10 后续版本再评估。HDR 输出不使用 Rec.709 LUT。
 - **批量导出目前需要保持应用在前台**；后台持续任务和通知栏进度还未实现。
 - 8-bit D-Log 源视频可以选择 HDR，但界面会提示高光层次和渐变受源素材限制；真 HDR 建议使用 10-bit D-Log。
-- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.2.0 范围内。
+- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.2.1 范围内。
 - 厂商私有 data 轨道不保留；`udta` 中的封面图和缩略图会保留。
 - 音频当前只做原样复制（目标素材为 DJI 常见的 AAC）；未实现其他音频编码的转码回退。
 
 ## 技术实现
 
 - 硬件视频解码与编码：`MediaCodec`（优先 HEVC，必要时回退 H.264；HDR 固定 HEVC Main10）。
+- 码率控制：目标为源视频流平均码率，优先 CBR，CBR 不可用时回退 VBR；任务卡片显示目标与实际码率。
 - 调色：OpenGL ES 3.0 零拷贝管线：解码到 `SurfaceTexture`，GPU 着色器做 3D LUT 或 D-Log → HLG 变换，再写入编码器输入 Surface。
 - LUT：33³ 3D 纹理，线性采样；D-Log → HLG 使用 DJI 公开的 D-Log / D-Gamut 资料。
 - 元数据：导出完成后重写 MP4 容器，保留源时间、旋转、`udta` 与 DJI mdta 标签；必要时同步修正 `stco`/`co64` chunk offset。
@@ -154,7 +155,7 @@ scripts/
   publish.sh                     版本号、tag、GitHub Release
 docs/
   RELEASE_NOTES_TEMPLATE.md      Release Notes 模板
-  RELEASE_NOTES_v0.2.0.md        v0.2.0 发布说明
+  RELEASE_NOTES_v0.2.1.md        v0.2.1 发布说明
   specs/                         spec、路线图和实现验证记录
 version.properties               版本号唯一来源
 ```
@@ -167,5 +168,6 @@ version.properties               版本号唯一来源
 - [001 LUT 调色与批量导出](docs/specs/001-lut-batch-export.md)
 - [版本路线](docs/specs/ROADMAP.md)
 - [v0.2.0 实现与验证记录](docs/specs/notes/v0.2.0-validation.md)
+- [v0.2.1 码率控制修复与验证记录](docs/specs/notes/v0.2.1-validation.md)
 
 后续可以继续加入：D-Log2、基础调色、面向 Xiaomi 14 Ultra 的拍摄与色彩工作流、预设分享与云同步。

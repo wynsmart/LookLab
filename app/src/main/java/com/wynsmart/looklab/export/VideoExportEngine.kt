@@ -97,6 +97,8 @@ class VideoExportEngine(private val context: Context) {
                 codecLabel = info.codecLabel,
                 bitDepth = info.bitDepth,
                 targetBitrate = info.targetBitrate,
+                actualBitrate = info.actualBitrate,
+                bitrateModeLabel = info.bitrateModeLabel,
                 audioPreserved = info.audioPreserved,
                 sourceMetadataPreserved = sourceMetadata != null,
                 hdrFormat = if (mode == ExportMode.HDR) "HLG" else null,
@@ -112,6 +114,8 @@ class VideoExportEngine(private val context: Context) {
         val codecLabel: String,
         val bitDepth: Int,
         val targetBitrate: Long,
+        val actualBitrate: Long,
+        val bitrateModeLabel: String,
         val audioPreserved: Boolean,
     )
 
@@ -178,6 +182,7 @@ class VideoExportEngine(private val context: Context) {
             var eosSent = false
             var encoderDone = false
             var lastProgress = -1f
+            var videoBytesWritten = 0L
             val audioBuffer = ByteBuffer.allocate(AUDIO_BUFFER_SIZE)
 
             while (!encoderDone) {
@@ -258,6 +263,7 @@ class VideoExportEngine(private val context: Context) {
                             val outputBuffer = encoder.getOutputBuffer(encoderIndex)
                                 ?: throw ExportException("编码器输出缓冲不可用")
                             muxer.writeSampleData(videoMuxTrack, outputBuffer, encoderInfo)
+                            videoBytesWritten += encoderInfo.size
                         }
                         val eos =
                             encoderInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
@@ -306,10 +312,17 @@ class VideoExportEngine(private val context: Context) {
             muxer.stop()
             muxerStarted = false
             onProgress(1f)
+            val actualBitrate = if (video.durationUs > 0L) {
+                videoBytesWritten * 8L * 1_000_000L / video.durationUs
+            } else {
+                0L
+            }
             return EncodedInfo(
                 codecLabel = candidate.label,
                 bitDepth = candidate.bitDepth,
                 targetBitrate = candidate.targetBitrate,
+                actualBitrate = actualBitrate,
+                bitrateModeLabel = candidate.bitrateModeLabel,
                 audioPreserved = audioFormat == null || audioCopied,
             )
         } finally {

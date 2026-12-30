@@ -15,6 +15,8 @@ data class ExportResult(
     val codecLabel: String,
     val bitDepth: Int,
     val targetBitrate: Long,
+    val actualBitrate: Long,
+    val bitrateModeLabel: String,
     val audioPreserved: Boolean,
     val sourceMetadataPreserved: Boolean,
     val hdrFormat: String?,

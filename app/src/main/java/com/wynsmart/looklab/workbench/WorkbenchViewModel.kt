@@ -50,6 +50,8 @@ data class ExportJob(
     val codecLabel: String? = null,
     val bitDepth: Int? = null,
     val targetBitrate: Long? = null,
+    val actualBitrate: Long? = null,
+    val bitrateModeLabel: String? = null,
     val audioPreserved: Boolean? = null,
     val sourceMetadataPreserved: Boolean? = null,
 )
@@ -333,6 +335,8 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                                 codecLabel = result.codecLabel,
                                 bitDepth = result.bitDepth,
                                 targetBitrate = result.targetBitrate,
+                                actualBitrate = result.actualBitrate,
+                                bitrateModeLabel = result.bitrateModeLabel,
                                 audioPreserved = result.audioPreserved,
                                 sourceMetadataPreserved = result.sourceMetadataPreserved,
                                 message = if (result.sourceMetadataPreserved) {

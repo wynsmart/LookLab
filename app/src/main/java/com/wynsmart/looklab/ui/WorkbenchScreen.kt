@@ -847,9 +847,9 @@ fun ExportConfirmDialog(
                 }
                 Text(
                     text = if (state.mode == ExportMode.HDR) {
-                        "导出编码使用 HEVC Main10；目标 HDR 格式为 HLG（BT.2020）。"
+                        "导出编码使用 HEVC Main10；目标格式为 HLG（BT.2020）；码率使用源视频流平均码率并优先 CBR。"
                     } else {
-                        "导出编码优先沿用源编码，必要时回退为设备支持的硬件编码器。"
+                        "导出编码优先沿用源编码和源平均码率（优先 CBR），必要时回退为设备支持的硬件编码器。"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1043,7 +1043,11 @@ private fun ExportJobCard(job: ExportJob) {
                     text = buildString {
                         append(job.outputName ?: "成片")
                         job.codecLabel?.let { append(" · $it") }
+                        job.bitrateModeLabel?.let { append(" · $it") }
                         job.targetBitrate?.let { append(" · 目标 ${formatBitrate(it)}") }
+                        job.actualBitrate?.takeIf { it > 0L }?.let {
+                            append(" · 实际 ${formatBitrate(it)}")
+                        }
                         if (job.audioPreserved == true) append(" · 音频保留")
                         if (job.sourceMetadataPreserved == true) append(" · 元数据保留")
                     },

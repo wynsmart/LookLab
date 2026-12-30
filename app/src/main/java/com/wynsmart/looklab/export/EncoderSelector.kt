@@ -16,6 +16,8 @@ internal data class EncoderCandidate(
     val targetBitrate: Long,
     val fps: Float,
     val hlGEditing: Boolean,
+    val bitrateMode: Int,
+    val bitrateModeLabel: String,
 )
 
 internal object EncoderSelector {
@@ -84,20 +86,36 @@ internal object EncoderSelector {
                         range.upper.coerceAtLeast(range.lower).toLong(),
                     )
                     val hlg = caps.isFeatureSupported(CodecCapabilities.FEATURE_HlgEditing)
-                    val key = "${info.name}|$mime|$depth"
-                    if (!seen.add(key)) continue
-                    result.add(
-                        EncoderCandidate(
-                            codecName = info.name,
-                            mime = mime,
-                            bitDepth = depth,
-                            profile = profile,
-                            label = label(mime, depth),
-                            targetBitrate = target,
-                            fps = fps,
-                            hlGEditing = hlg,
-                        ),
-                    )
+                    val cbrSupported = caps.encoderCapabilities
+                        ?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
+                    val modes = if (cbrSupported) {
+                        listOf(
+                            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+                            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+                        )
+                    } else {
+                        listOf(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                    }
+                    for (bitrateMode in modes) {
+                        val key = "${info.name}|$mime|$depth|$bitrateMode"
+                        if (!seen.add(key)) continue
+                        result.add(
+                            EncoderCandidate(
+                                codecName = info.name,
+                                mime = mime,
+                                bitDepth = depth,
+                                profile = profile,
+                                label = label(mime, depth),
+                                targetBitrate = target,
+                                fps = fps,
+                                hlGEditing = hlg,
+                                bitrateMode = bitrateMode,
+                                bitrateModeLabel = if (
+                                    bitrateMode == MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+                                ) "CBR" else "VBR",
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -120,6 +138,7 @@ internal object EncoderSelector {
         format.setInteger(MediaFormat.KEY_BIT_RATE, candidate.targetBitrate.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         format.setFloat(MediaFormat.KEY_FRAME_RATE, candidate.fps)
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        format.setInteger(MediaFormat.KEY_BITRATE_MODE, candidate.bitrateMode)
         candidate.profile?.let { format.setInteger(MediaFormat.KEY_PROFILE, it) }
         if (mode == ExportMode.HDR) {
             format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
