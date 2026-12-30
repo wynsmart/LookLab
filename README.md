@@ -1,6 +1,6 @@
 # LookLab
 
-面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.1.0 只实现了第一个基础能力：**应用内自动更新**。
+面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.2.0 支持 **D-Log 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
 
 ![LookLab 自动更新界面](docs/screenshot.png)
 
@@ -9,17 +9,56 @@
 - 目标系统：Android 15（API 35）
 - GitHub：<https://github.com/wynsmart/LookLab>
 
-## 当前功能
+## 当前功能（v0.2.0）
 
-- 启动时自动检查 GitHub 上最新的 Release，也可以手动检查。
+### 调色与导出
+
+- **LUT 库**：从系统文件选择器导入外部 `.cube` 文件，第一版支持 D-Log → Rec.709 SDR、33×33×33 的 3D LUT；可查看、选择和删除。
+- **D-Log 视频**：一次添加多个视频，读取并显示分辨率、帧率、码率、编码、时长、音频、拍摄时间和 Log 类型；非 D-Log、D-Log2 等暂不支持的素材不会进入批次，并显示原因。
+- **预览**：SDR 预览套用所选 LUT；HDR 预览使用内置 D-Log → HLG 管线。支持拖动时间定位到不同帧，不支持实时播放。
+- **SDR 导出**：使用所选 LUT，输出 Rec.709 SDR、HEVC/H.264 硬件编码。每个视频保留自己的分辨率、帧率、时长、视频流平均码率和音频。
+- **真 HDR 导出**：使用内置 D-Log → HLG 管线，不使用 SDR LUT；输出 10-bit HEVC Main10、BT.2020、HLG。设备没有 HEVC Main10 HDR 编码器时，HDR 选项会在导出前禁用并说明原因。
+- **批量任务**：逐项显示进度、状态和失败原因；支持取消、失败重试；单项失败不影响其他视频。
+- **源参数只读**：导出确认界面只能确认源参数，不提供分辨率、帧率、比特率、编码器或质量选项。
+- **输出安全**：不修改源文件；不覆盖已有成片；失败或取消不留下半成品。
+- **元数据保留**：成片保留源视频的拍摄时间（写入 movie/track/media header）、旋转矩阵、DJI 相机元数据和 `udta` 中的封面/缩略图等内容；`com.dji.camera.ColorGammaSxS` 会更新为 `Rec.709` 或 `Rec.2100 HLG`。音频原样复制。
+- **输出位置**：`Movies/LookLab`（Android 10+ 通过 MediaStore 写入，并保留 MediaStore 的拍摄时间字段）。
+
+命名规则：
+
+- SDR：`<原名>_<LUT名>_SDR.mp4`
+- HDR：`<原名>_HDR.mp4`
+- 同名时自动追加 ` (2)` 等序号，不覆盖已有文件。
+
+### 自动更新
+
+- 启动时自动检查 GitHub 上的最新 Release，也可以手动检查。
 - 有新版本时显示版本号，下载 APK 并显示进度。
 - 下载完成后用 Release 里的 `.sha256` 文件校验 APK。
 - 校验通过后交给 Android 系统安装器；首次更新需要允许 LookLab 安装未知应用。
 - 深色 / 浅色主题。
 
-> Android 不允许普通应用静默更新自己，所以更新流程中的最后一步始终需要用户在系统弹窗里确认。
+> Android 不允许普通应用静默更新自己，所以更新流程中的最后一步始终需要在系统弹窗里确认。
 
-## 更新流程
+## 当前版本范围与限制
+
+- 第一版只支持 **D-Log（第一代）**；D-Log2、D-Log M 及其他 Log 类型后续再加入。
+- LUT 仅支持 **33³ 的 3D `.cube`**，并按 **D-Log → Rec.709 SDR** 使用；65³ 和 D-Log2 LUT 后续版本再加入。
+- HDR 第一版采用 **HLG**；HDR10 后续版本再评估。HDR 输出不使用 Rec.709 LUT。
+- **批量导出目前需要保持应用在前台**；后台持续任务和通知栏进度还未实现。
+- 8-bit D-Log 源视频可以选择 HDR，但界面会提示高光层次和渐变受源素材限制；真 HDR 建议使用 10-bit D-Log。
+- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.2.0 范围内。
+- 厂商私有 data 轨道不保留；`udta` 中的封面图和缩略图会保留。
+
+## 技术实现
+
+- 硬件视频解码与编码：`MediaCodec`（优先 HEVC，必要时回退 H.264；HDR 固定 HEVC Main10）。
+- 调色：OpenGL ES 3.0 零拷贝管线：解码到 `SurfaceTexture`，GPU 着色器做 3D LUT 或 D-Log → HLG 变换，再写入编码器输入 Surface。
+- LUT：33³ 3D 纹理，线性采样；D-Log → HLG 使用 DJI 公开的 D-Log / D-Gamut 资料。
+- 元数据：导出完成后重写 MP4 容器，保留源时间、旋转、`udta` 与 DJI mdta 标签；必要时同步修正 `stco`/`co64` chunk offset。
+- 单元测试覆盖 `.cube` 解析、D-Log 反曲线、HLG OETF 和基础色彩数学。
+
+## 自动更新流程
 
 1. 应用请求 `https://api.github.com/repos/wynsmart/LookLab/releases/latest`。
 2. 比较 Release tag（去掉前缀 `v`）与 `BuildConfig.VERSION_NAME`。
@@ -43,14 +82,17 @@
 
 `scripts/env.sh` 会自动定位 JDK 与 Android SDK。
 
-## 构建
+## 构建与测试
 
 ```bash
 source scripts/env.sh
+./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
 
 Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
+
+模拟器可以验证 SDR 链路、批量队列、预览和元数据；HEVC Main10 HDR 真机编码需要在 Xiaomi 14 Ultra 等设备上验证。
 
 ## 发布
 
@@ -63,7 +105,7 @@ Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
 然后发布版本：
 
 ```bash
-./scripts/publish.sh 0.1.1
+./scripts/publish.sh 0.3.0
 ```
 
 脚本会更新 `version.properties`、生成 Release Notes 模板（除非已有 `docs/RELEASE_NOTES_v<version>.md`）、提交并推送代码、构建签名 APK、推送 tag，最后用 `gh` 创建 GitHub Release 并上传：
@@ -74,7 +116,7 @@ Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
 非交互模式：
 
 ```bash
-ASSUME_YES=1 ./scripts/publish.sh 0.1.1
+ASSUME_YES=1 ./scripts/publish.sh 0.3.0
 ```
 
 ### 签名注意
@@ -89,13 +131,21 @@ ASSUME_YES=1 ./scripts/publish.sh 0.1.1
 
 ```text
 app/src/main/java/com/wynsmart/looklab/
-  MainActivity.kt                Compose 入口与启动检查
-  LookLabApplication.kt          持有 UpdateManager
-  InstallResultReceiver.kt       接收系统安装结果
-  update/UpdateManager.kt        GitHub Release、下载、校验、安装
-  ui/UpdateScreen.kt             更新界面
-  ui/LookLabTheme.kt             配色
-  ui/LookLabMark.kt              三乘三色块标识
+  MainActivity.kt                 Compose 入口
+  LookLabApplication.kt           持有 UpdateManager
+  InstallResultReceiver.kt        接收系统安装结果
+  update/UpdateManager.kt         GitHub Release、下载、校验、安装
+  lut/                            .cube 解析、LUT 模型与存储
+  media/                          视频参数探测、MP4 元数据读取与回写
+  color/                          D-Log / HLG 色彩数学
+  export/                         MediaCodec + OpenGL 导出引擎、预览、输出发布
+  workbench/                      调色工作台状态与任务队列
+  ui/                             Compose 界面
+    LookLabApp.kt                 导航、文件选择、对话框
+    WorkbenchScreen.kt            工作台、LUT 库、预览、任务页
+    UpdateScreen.kt               更新界面
+    LookLabTheme.kt               配色
+    LookLabMark.kt                三乘三色块标识
 scripts/
   env.sh                         JDK / Android SDK 定位
   setup-signing.sh               生成发布签名
@@ -103,13 +153,18 @@ scripts/
   publish.sh                     版本号、tag、GitHub Release
 docs/
   RELEASE_NOTES_TEMPLATE.md      Release Notes 模板
+  RELEASE_NOTES_v0.2.0.md        v0.2.0 发布说明
+  specs/                         spec、路线图和实现验证记录
 version.properties               版本号唯一来源
 ```
 
-## 下一步
+## 规划
 
-当前只有自更新基建。后续可以继续加入：
+功能规划以 spec 形式维护在 [docs/specs](docs/specs/README.md)，先确认需求和验收标准，再进入实现。当前文档：
 
-- LUT / 调色预设的导入、管理与预览
-- 面向 Xiaomi 14 Ultra 的拍摄与色彩工作流
-- 预设分享、云同步或导出
+- [000 产品概览](docs/specs/000-overview.md)
+- [001 LUT 调色与批量导出](docs/specs/001-lut-batch-export.md)
+- [版本路线](docs/specs/ROADMAP.md)
+- [v0.2.0 实现与验证记录](docs/specs/notes/v0.2.0-validation.md)
+
+后续可以继续加入：D-Log2、基础调色、面向 Xiaomi 14 Ultra 的拍摄与色彩工作流、预设分享与云同步。

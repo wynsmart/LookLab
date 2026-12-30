@@ -1,0 +1,474 @@
+package com.wynsmart.looklab.workbench
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.wynsmart.looklab.export.ExportCancelledException
+import com.wynsmart.looklab.export.ExportMode
+import com.wynsmart.looklab.export.EncoderSelector
+import com.wynsmart.looklab.export.PreviewGenerator
+import com.wynsmart.looklab.export.VideoExportEngine
+import com.wynsmart.looklab.lut.Lut3D
+import com.wynsmart.looklab.lut.LutMeta
+import com.wynsmart.looklab.lut.LutRepository
+import com.wynsmart.looklab.media.VideoInfo
+import com.wynsmart.looklab.media.VideoProbe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+enum class JobStatus {
+    PENDING,
+    RUNNING,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+}
+
+data class RejectedVideo(val name: String, val reason: String)
+
+data class ExportJob(
+    val id: String,
+    val video: VideoInfo,
+    val mode: ExportMode,
+    val lutFileName: String?,
+    val lutName: String?,
+    val status: JobStatus = JobStatus.PENDING,
+    val progress: Float = 0f,
+    val message: String? = null,
+    val outputName: String? = null,
+    val outputUri: Uri? = null,
+    val codecLabel: String? = null,
+    val bitDepth: Int? = null,
+    val targetBitrate: Long? = null,
+    val audioPreserved: Boolean? = null,
+    val sourceMetadataPreserved: Boolean? = null,
+)
+
+data class PreviewState(
+    val video: VideoInfo,
+    val mode: ExportMode,
+    val timeUs: Long,
+    val durationUs: Long,
+    val bitmap: Bitmap? = null,
+    val loading: Boolean = true,
+    val note: String = "",
+) {
+    val videoName: String get() = video.displayName
+}
+
+data class WorkbenchUiState(
+    val luts: List<LutMeta> = emptyList(),
+    val selectedLutFileName: String? = null,
+    val videos: List<VideoInfo> = emptyList(),
+    val rejected: List<RejectedVideo> = emptyList(),
+    val mode: ExportMode = ExportMode.SDR,
+    val hdrSupported: Boolean = true,
+    val isImportingVideos: Boolean = false,
+    val isImportingLut: Boolean = false,
+    val isExporting: Boolean = false,
+    val jobs: List<ExportJob> = emptyList(),
+    val tasksVisible: Boolean = false,
+    val exportConfirmVisible: Boolean = false,
+    val preview: PreviewState? = null,
+    val message: String? = null,
+) {
+    val selectedLut: LutMeta?
+        get() = luts.firstOrNull { it.fileName == selectedLutFileName }
+}
+
+class WorkbenchViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application.applicationContext
+    private val repository = LutRepository(app)
+    private val exporter = VideoExportEngine(app)
+    private val lutCache = mutableMapOf<String, Lut3D>()
+
+    private val _state = MutableStateFlow(
+        WorkbenchUiState(hdrSupported = runCatching { EncoderSelector.deviceSupportsHdr() }.getOrDefault(false)),
+    )
+    val state: StateFlow<WorkbenchUiState> = _state.asStateFlow()
+
+    private val cancelRequested = AtomicBoolean(false)
+    private var previewRequestId = 0L
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshLuts()
+        }
+    }
+
+    private fun refreshLuts() {
+        val luts = runCatching { repository.list() }.getOrDefault(emptyList())
+        val selected = repository.selectedFile()
+        _state.update { current ->
+            current.copy(
+                luts = luts,
+                selectedLutFileName = selected ?: current.selectedLutFileName?.takeIf { name ->
+                    luts.any { it.fileName == name }
+                },
+            )
+        }
+    }
+
+    fun importLut(uri: Uri) {
+        if (_state.value.isImportingLut) return
+        _state.update { it.copy(isImportingLut = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val meta = repository.importFromUri(uri)
+                repository.select(meta.fileName)
+                refreshLuts()
+                _state.update {
+                    it.copy(
+                        selectedLutFileName = meta.fileName,
+                        message = "已按 D-Log → Rec.709 SDR 导入「${meta.displayName}」",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(message = "LUT 导入失败：${e.message ?: e.javaClass.simpleName}")
+                }
+            } finally {
+                _state.update { it.copy(isImportingLut = false) }
+            }
+        }
+    }
+
+    fun selectLut(meta: LutMeta) {
+        repository.select(meta.fileName)
+        _state.update { it.copy(selectedLutFileName = meta.fileName, preview = null) }
+    }
+
+    fun deleteLut(meta: LutMeta) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.delete(meta.fileName) }
+            lutCache.remove(meta.fileName)
+            refreshLuts()
+            _state.update { current ->
+                val selected = repository.selectedFile()
+                current.copy(
+                    selectedLutFileName = selected,
+                    message = "已删除「${meta.displayName}」",
+                )
+            }
+        }
+    }
+
+    fun addVideos(uris: List<Uri>) {
+        if (uris.isEmpty() || _state.value.isImportingVideos) return
+        _state.update { it.copy(isImportingVideos = true, rejected = emptyList()) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = _state.value.videos.map { it.uri.toString() }.toMutableSet()
+            for (uri in uris) {
+                if (uri.toString() in existing) continue
+                val fallbackName = uri.lastPathSegment?.substringAfterLast('/') ?: "视频"
+                try {
+                    val info = VideoProbe.probe(app, uri)
+                    if (info.supported) {
+                        existing.add(uri.toString())
+                        _state.update { current ->
+                            if (current.videos.any { it.uri == uri }) current
+                            else current.copy(videos = current.videos + info)
+                        }
+                    } else {
+                        _state.update { current ->
+                            current.copy(
+                                rejected = current.rejected + RejectedVideo(
+                                    info.displayName,
+                                    info.unsupportedReason ?: "不支持的视频",
+                                ),
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    _state.update { current ->
+                        current.copy(
+                            rejected = current.rejected + RejectedVideo(
+                                fallbackName,
+                                e.message ?: e.javaClass.simpleName,
+                            ),
+                        )
+                    }
+                }
+            }
+            _state.update { it.copy(isImportingVideos = false) }
+        }
+    }
+
+    fun removeVideo(video: VideoInfo) {
+        _state.update { current ->
+            current.copy(videos = current.videos.filterNot { it.uri == video.uri })
+        }
+    }
+
+    fun setMode(mode: ExportMode) {
+        _state.update { if (it.mode == mode) it else it.copy(mode = mode, preview = null) }
+    }
+
+    fun dismissRejected() {
+        _state.update { it.copy(rejected = emptyList()) }
+    }
+
+    fun consumeMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun requestExport() {
+        val current = _state.value
+        val message = when {
+            current.isExporting -> "正在导出中，请先等待或取消当前任务"
+            current.videos.isEmpty() -> "请先添加 D-Log 视频"
+            current.mode == ExportMode.SDR && current.selectedLut == null ->
+                "SDR 导出需要先选择一个 LUT"
+            current.mode == ExportMode.HDR && !current.hdrSupported ->
+                "此设备不支持真 HDR 编码（需要 HEVC Main10 编码器）"
+            else -> null
+        }
+        if (message != null) {
+            _state.update { it.copy(message = message) }
+            return
+        }
+        _state.update { it.copy(exportConfirmVisible = true) }
+    }
+
+    fun dismissExportConfirm() {
+        _state.update { it.copy(exportConfirmVisible = false) }
+    }
+
+    fun confirmExport() {
+        val current = _state.value
+        if (current.isExporting || current.videos.isEmpty()) return
+        if (current.mode == ExportMode.SDR && current.selectedLut == null) return
+        val jobs = current.videos.map { video ->
+            ExportJob(
+                id = UUID.randomUUID().toString(),
+                video = video,
+                mode = current.mode,
+                lutFileName = current.selectedLutFileName,
+                lutName = current.selectedLut?.displayName,
+            )
+        }
+        _state.update {
+            it.copy(
+                exportConfirmVisible = false,
+                tasksVisible = true,
+                jobs = jobs,
+                isExporting = true,
+            )
+        }
+        launchExport(jobs)
+    }
+
+    fun cancelExport() {
+        if (!_state.value.isExporting) return
+        cancelRequested.set(true)
+        _state.update { it.copy(message = "正在取消导出…") }
+    }
+
+    fun retryFailed() {
+        val current = _state.value
+        if (current.isExporting) return
+        val failed = current.jobs.filter { it.status == JobStatus.FAILED }
+        if (failed.isEmpty()) return
+        val reset = failed.map { it.copy(status = JobStatus.PENDING, progress = 0f, message = null) }
+        val resetById = reset.associateBy { it.id }
+        _state.update {
+            it.copy(
+                jobs = it.jobs.map { job -> resetById[job.id] ?: job },
+                isExporting = true,
+                tasksVisible = true,
+            )
+        }
+        launchExport(reset)
+    }
+
+    private fun launchExport(jobsToRun: List<ExportJob>) {
+        cancelRequested.set(false)
+        viewModelScope.launch(Dispatchers.IO) {
+            val exportContext = currentCoroutineContext()
+            val isActiveCheck: () -> Boolean = {
+                cancelRequested.get() || !exportContext.isActive
+            }
+            val modeForJob = jobsToRun.firstOrNull()?.mode
+            try {
+                for (job in jobsToRun) {
+                    if (isActiveCheck()) {
+                        updateJob(job.id) { it.copy(status = JobStatus.CANCELLED, message = "已取消") }
+                        continue
+                    }
+                    updateJob(job.id) { it.copy(status = JobStatus.RUNNING, progress = 0f, message = null) }
+                    try {
+                        val lut = if (job.mode == ExportMode.SDR) {
+                            val fileName = job.lutFileName
+                                ?: throw IllegalStateException("缺少 LUT")
+                            loadLut(fileName)
+                        } else {
+                            null
+                        }
+                        val result = exporter.export(
+                            video = job.video,
+                            mode = job.mode,
+                            lut = lut,
+                            lutName = job.lutName,
+                            onProgress = { progress ->
+                                updateJob(job.id) { it.copy(progress = progress.coerceIn(0f, 1f)) }
+                            },
+                            isCancelled = isActiveCheck,
+                        )
+                        updateJob(job.id) {
+                            it.copy(
+                                status = JobStatus.COMPLETED,
+                                progress = 1f,
+                                outputName = result.outputName,
+                                outputUri = result.outputUri,
+                                codecLabel = result.codecLabel,
+                                bitDepth = result.bitDepth,
+                                targetBitrate = result.targetBitrate,
+                                audioPreserved = result.audioPreserved,
+                                sourceMetadataPreserved = result.sourceMetadataPreserved,
+                                message = if (result.sourceMetadataPreserved) {
+                                    "已保存到 ${result.locationLabel}"
+                                } else {
+                                    "已保存到 ${result.locationLabel}（未能读取源元数据）"
+                                },
+                            )
+                        }
+                    } catch (e: ExportCancelledException) {
+                        updateJob(job.id) { it.copy(status = JobStatus.CANCELLED, message = "已取消") }
+                    } catch (e: Exception) {
+                        updateJob(job.id) {
+                            it.copy(
+                                status = JobStatus.FAILED,
+                                message = e.message ?: e.javaClass.simpleName,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                if (cancelRequested.get()) {
+                    _state.update { current ->
+                        current.copy(
+                            jobs = current.jobs.map { job ->
+                                if (job.status == JobStatus.PENDING) {
+                                    job.copy(status = JobStatus.CANCELLED, message = "已取消")
+                                } else job
+                            },
+                        )
+                    }
+                }
+                _state.update { it.copy(isExporting = false) }
+                cancelRequested.set(false)
+                if (modeForJob != null) {
+                    val completed = _state.value.jobs.count { it.status == JobStatus.COMPLETED }
+                    val failed = _state.value.jobs.count { it.status == JobStatus.FAILED }
+                    if (completed + failed > 0) {
+                        _state.update {
+                            it.copy(
+                                message = buildString {
+                                    append("导出完成：成功 $completed")
+                                    if (failed > 0) append("，失败 $failed")
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadLut(fileName: String): Lut3D {
+        return synchronized(lutCache) {
+            lutCache.getOrPut(fileName) { repository.load(fileName) }
+        }
+    }
+
+    private fun updateJob(id: String, transform: (ExportJob) -> ExportJob) {
+        _state.update { current ->
+            current.copy(jobs = current.jobs.map { if (it.id == id) transform(it) else it })
+        }
+    }
+
+    fun showTasks(visible: Boolean) {
+        _state.update { it.copy(tasksVisible = visible) }
+    }
+
+    fun openPreview(video: VideoInfo, requestedTimeUs: Long? = null) {
+        val current = _state.value
+        if (current.mode == ExportMode.SDR && current.selectedLut == null) {
+            _state.update { it.copy(message = "SDR 预览需要先选择一个 LUT") }
+            return
+        }
+        val durationUs = video.durationUs.coerceAtLeast(0L)
+        val timeUs = (requestedTimeUs ?: minOf(1_000_000L, durationUs / 3))
+            .coerceIn(0L, (durationUs - 1L).coerceAtLeast(0L))
+        val mode = current.mode
+        val lutFileName = current.selectedLutFileName
+        val requestId = ++previewRequestId
+        _state.update {
+            it.copy(
+                preview = PreviewState(
+                    video = video,
+                    mode = mode,
+                    timeUs = timeUs,
+                    durationUs = durationUs,
+                    loading = true,
+                ),
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val lut = if (mode == ExportMode.SDR) {
+                    lutFileName?.let { loadLut(it) }
+                } else null
+                val result = PreviewGenerator.generate(app, video, mode, lut, timeUs)
+                if (requestId == previewRequestId) {
+                    _state.update {
+                        it.copy(
+                            preview = PreviewState(
+                                video = video,
+                                mode = mode,
+                                timeUs = timeUs,
+                                durationUs = durationUs,
+                                bitmap = result.bitmap,
+                                loading = false,
+                                note = result.note,
+                            ),
+                        )
+                    }
+                } else {
+                    result.bitmap.recycle()
+                }
+            } catch (e: Exception) {
+                if (requestId == previewRequestId) {
+                    _state.update {
+                        it.copy(
+                            preview = PreviewState(
+                                video = video,
+                                mode = mode,
+                                timeUs = timeUs,
+                                durationUs = durationUs,
+                                bitmap = null,
+                                loading = false,
+                                note = "预览失败：${e.message ?: e.javaClass.simpleName}",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closePreview() {
+        previewRequestId++
+        _state.update { it.copy(preview = null) }
+    }
+}
