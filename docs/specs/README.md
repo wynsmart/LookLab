@@ -23,6 +23,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 - [照片套 LUT 的可行性](notes/photo-lut-feasibility.md)：讨论记录，照片能力不在当前阶段范围。
 - [HDR 输出与现有 Rec.709 LUT](notes/hdr-lut-output.md)：讨论记录；已确认真 HDR，第一版用内置 D-Log→HLG 管线。
 - [v0.2.0 实现与验证记录](notes/v0.2.0-validation.md)：实现范围、模拟器验证结果和待真机验证项。
+- [LUT 强度](notes/lut-strength.md)：LUT 混合比例的含义、D-Log 混合的注意事项；规划进基础调色。
 
 ## 状态
 
