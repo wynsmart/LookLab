@@ -1,6 +1,6 @@
 # 002 — D-Log2 支持
 
-- 状态：Implemented（模拟器验证完成；D-Log2 HDR 待真机验收）
+- 状态：Implemented（已发布；D-Log2 HDR 真机验收待补）
 - 日期：2026-12-30
 - 相关：[001 LUT 调色与批量导出](001-lut-batch-export.md)、[ROADMAP](ROADMAP.md)
 
@@ -150,5 +150,5 @@ v0.2.x 只支持 DJI D-Log 视频。Osmo Pocket 4P 支持 D-Log 与 D-Log2 两�
 - D-Log2 HDR 着色器使用 `D-GAMUT2_TO_BT2020`、`DLOG2_HDR_GAIN=0.265`、与 D-Log 相同的软拐点/色度压缩和 HLG OETF；D-Log 路径不应用该增益。
 - D-Log2 颜色数学与 GPU 着色器参数均来自 [ACES issue #36](https://github.com/aces-aswf/aces-input-and-colorspaces/issues/36) 引用的 DJI DCTL 和 [cnstark/dlog-grader](https://github.com/cnstark/dlog-grader) 的 MIT 参考实现；属于公开资料推导，不是 DJI 官方白皮书，需真机对比。
 - 单元测试共 20 项通过；Lint 通过；Android 15 模拟器验证见 [v0.3.0 验证记录](notes/v0.3.0-validation.md)。
-- 遗留：模拟器无 HEVC Main10 解码器/编码器，4K D-Log2 的 SDR、HDR 真机导出、HLG 识别与性能尚未验证。D-Log2 HDR 是 v0.3.0 发布前必须完成的真机验收项。
+- 发布：用户于 2026-12-30 决定先行发布 v0.3.0，GitHub Release 已创建；原计划的发布前 D-Log2 HDR 真机验收转为发布后待办，尚待补验。模拟器无 HEVC Main10 解码器/编码器，4K D-Log2 的 SDR、HDR 真机导出、HLG 识别与性能尚未验证。
 - 遗留：模拟器 720p AVC 上 D-Log2 测试片 CBR 目标 9.2 Mbps、实际 8.0 Mbps；D-Log 测试片达到 9.2 Mbps。33³ 与 65³ LUT 均是 8.0 Mbps，未发现与 LUT 尺寸相关；需真机确认高码率下的表现。

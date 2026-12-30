@@ -1,6 +1,6 @@
 # LookLab 版本路线
 
-- 状态：v0.3.0 已实现，待 D-Log2 HDR 真机验收后发布
+- 状态：v0.3.0 已发布；D-Log2 HDR 真机观感/兼容性验证待补
 - 更新日期：2026-12-30
 - 相关：[000 产品概览](000-overview.md)、[001 LUT 调色与批量导出](001-lut-batch-export.md)、[002 D-Log2 支持](002-dlog2-support.md)
 
@@ -19,7 +19,7 @@
 | v0.1.0 | 自更新基建 | 应用内检查 GitHub Release、下载 APK、SHA-256 校验、系统安装、主题适配 | 已发布 |
 | v0.2.0 | D-Log 批量调色 | LUT 导入库；D-Log 视频 SDR 套 LUT；真 HDR 内置管线；批量导出；源参数继承 | 已包含在 v0.2.1 |
 | v0.2.1 | v0.2 修复 | 码率控制优先 CBR、显示目标/实际码率；启动图标安全区修复 | 已发布，真机 HDR 码率验证通过 |
-| v0.3.0 | D-Log2 支持 | D-Log2 的 SDR/HDR、33³/65³ LUT、按 Log 匹配 LUT、同批次单一 Log 类型；随版本发布 DCIM/LookLab 输出与自定义输出目录设置 | 已实现，待 D-Log2 HDR 真机验收，未发布；[Spec 002](002-dlog2-support.md) |
+| v0.3.0 | D-Log2 支持 | D-Log2 的 SDR/HDR、33³/65³ LUT、按 Log 匹配 LUT、同批次单一 Log 类型；随版本发布 DCIM/LookLab 输出与自定义输出目录设置 | 已发布；用户决定先行发布，D-Log2 HDR 真机验收待补；[Spec 002](002-dlog2-support.md) |
 | v0.4.0 | 基础调色 | 曝光、对比度、白平衡、饱和度/自然饱和度、LUT 强度等基础调整；SDR/HDR 与批量保持一致 | 规划，未立 spec |
 | v0.5.0 | RAW 照片 | DNG 显影、照片套 LUT、照片 SDR/HDR 输出、照片批处理 | 规划，未立 spec |
 | 未排期 | 工作流与生态 | HDR10（PQ/BT.2020 + 静态元数据）、内置 LUT、LUT 管理增强、分享/云同步、更多设备与拍摄工作流 | 候选 |
