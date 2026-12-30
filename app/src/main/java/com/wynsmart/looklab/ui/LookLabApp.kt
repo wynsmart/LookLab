@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -51,6 +52,10 @@ fun LookLabApp(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris -> workbenchViewModel.addVideos(uris) }
 
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) workbenchViewModel.chooseOutputDirectory(uri) }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -88,6 +93,13 @@ fun LookLabApp(
                         )
                     }
 
+                    1 -> SettingsScreen(
+                        state = state,
+                        onChooseOutputDirectory = { folderPicker.launch(null) },
+                        onUseDefaultOutputDirectory = workbenchViewModel::useDefaultOutputDirectory,
+                        onMessageShown = workbenchViewModel::consumeMessage,
+                    )
+
                     else -> UpdateScreen(
                         state = updateState,
                         onCheck = { updateManager.checkForUpdate() },
@@ -108,6 +120,12 @@ fun LookLabApp(
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1 },
+                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                    label = { Text("设置") },
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
                     icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                     label = { Text("更新") },
                 )

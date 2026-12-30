@@ -1,6 +1,7 @@
 package com.wynsmart.looklab.workbench
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -15,6 +16,8 @@ import com.wynsmart.looklab.lut.LutMeta
 import com.wynsmart.looklab.lut.LutRepository
 import com.wynsmart.looklab.media.VideoInfo
 import com.wynsmart.looklab.media.VideoProbe
+import com.wynsmart.looklab.settings.OutputDirectory
+import com.wynsmart.looklab.settings.OutputDirectorySettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,7 @@ data class ExportJob(
     val mode: ExportMode,
     val lutFileName: String?,
     val lutName: String?,
+    val outputDirectory: OutputDirectory = OutputDirectory(),
     val status: JobStatus = JobStatus.PENDING,
     val progress: Float = 0f,
     val message: String? = null,
@@ -75,6 +79,7 @@ data class WorkbenchUiState(
     val rejected: List<RejectedVideo> = emptyList(),
     val mode: ExportMode = ExportMode.SDR,
     val hdrSupported: Boolean = true,
+    val outputDirectory: OutputDirectory = OutputDirectory(),
     val isImportingVideos: Boolean = false,
     val isImportingLut: Boolean = false,
     val isExporting: Boolean = false,
@@ -92,10 +97,14 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     private val app = application.applicationContext
     private val repository = LutRepository(app)
     private val exporter = VideoExportEngine(app)
+    private val outputDirectorySettings = OutputDirectorySettings(app)
     private val lutCache = mutableMapOf<String, Lut3D>()
 
     private val _state = MutableStateFlow(
-        WorkbenchUiState(hdrSupported = runCatching { EncoderSelector.deviceSupportsHdr() }.getOrDefault(false)),
+        WorkbenchUiState(
+            hdrSupported = runCatching { EncoderSelector.deviceSupportsHdr() }.getOrDefault(false),
+            outputDirectory = outputDirectorySettings.current(),
+        ),
     )
     val state: StateFlow<WorkbenchUiState> = _state.asStateFlow()
 
@@ -160,6 +169,50 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 current.copy(
                     selectedLutFileName = selected,
                     message = "已删除「${meta.displayName}」",
+                )
+            }
+        }
+    }
+
+    fun chooseOutputDirectory(treeUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                val previous = outputDirectorySettings.current().customTreeUri
+                app.contentResolver.takePersistableUriPermission(treeUri, flags)
+                if (previous != null && previous != treeUri) {
+                    runCatching {
+                        app.contentResolver.releasePersistableUriPermission(previous, flags)
+                    }
+                }
+                val directory = outputDirectorySettings.setCustom(treeUri)
+                _state.update {
+                    it.copy(
+                        outputDirectory = directory,
+                        message = "输出目录已改为「${directory.label}」",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(message = "无法使用该文件夹：${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    fun useDefaultOutputDirectory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val old = outputDirectorySettings.reset()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            old?.let { uri ->
+                runCatching { app.contentResolver.releasePersistableUriPermission(uri, flags) }
+            }
+            _state.update {
+                it.copy(
+                    outputDirectory = outputDirectorySettings.current(),
+                    message = "输出目录已恢复为 ${OutputDirectory.DEFAULT_LABEL}",
                 )
             }
         }
@@ -257,6 +310,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 mode = current.mode,
                 lutFileName = current.selectedLutFileName,
                 lutName = current.selectedLut?.displayName,
+                outputDirectory = current.outputDirectory,
             )
         }
         _state.update {
@@ -321,6 +375,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                             mode = job.mode,
                             lut = lut,
                             lutName = job.lutName,
+                            outputDirectory = job.outputDirectory,
                             onProgress = { progress ->
                                 updateJob(job.id) { it.copy(progress = progress.coerceIn(0f, 1f)) }
                             },

@@ -10,6 +10,7 @@ import com.wynsmart.looklab.lut.Lut3D
 import com.wynsmart.looklab.media.Mp4MetadataPatcher
 import com.wynsmart.looklab.media.Mp4MetadataReader
 import com.wynsmart.looklab.media.VideoInfo
+import com.wynsmart.looklab.settings.OutputDirectory
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -26,6 +27,7 @@ class VideoExportEngine(private val context: Context) {
         mode: ExportMode,
         lut: Lut3D?,
         lutName: String?,
+        outputDirectory: OutputDirectory,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean,
     ): ExportResult {
@@ -87,6 +89,7 @@ class VideoExportEngine(private val context: Context) {
                 lutName = lutName,
                 mode = mode,
                 creationTimeMs = sourceMetadata?.creationTimeMillis,
+                customTreeUri = outputDirectory.customTreeUri,
             )
             onProgress(1f)
             return ExportResult(

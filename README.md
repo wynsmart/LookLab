@@ -23,6 +23,7 @@
 - **输出安全**：不修改源文件；不覆盖已有成片；失败或取消不留下半成品。
 - **元数据保留**：成片保留源视频的拍摄时间（写入 movie/track/media header）、旋转矩阵、DJI 相机元数据和 `udta` 中的封面/缩略图等内容；`com.dji.camera.ColorGammaSxS` 会更新为 `Rec.709` 或 `Rec.2100 HLG`。音频原样复制。
 - **输出位置**：`DCIM/LookLab`（Android 10+ 通过 MediaStore 写入，并保留 MediaStore 的拍摄时间字段）。此前版本写入 `Movies/LookLab` 的旧文件不会自动迁移。
+- **设置页**：显示当前输出目录，可通过系统文件夹选择器自定义，或一键恢复默认；自定义目录的访问权限会持久化，只影响之后的导出。
 
 命名规则：
 
@@ -141,10 +142,12 @@ app/src/main/java/com/wynsmart/looklab/
   media/                          视频参数探测、MP4 元数据读取与回写
   color/                          D-Log / HLG 色彩数学
   export/                         MediaCodec + OpenGL 导出引擎、预览、输出发布
+  settings/                       应用设置（输出目录与持久化权限）
   workbench/                      调色工作台状态与任务队列
   ui/                             Compose 界面
     LookLabApp.kt                 导航、文件选择、对话框
     WorkbenchScreen.kt            工作台、LUT 库、预览、任务页
+    SettingsScreen.kt             设置页与输出目录
     UpdateScreen.kt               更新界面
     LookLabTheme.kt               配色
     LookLabMark.kt                三乘三色块标识

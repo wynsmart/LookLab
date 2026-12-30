@@ -797,6 +797,13 @@ fun ExportConfirmDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
+                    text = "保存到：${state.outputDirectory.label}" +
+                        if (state.outputDirectory.isCustom) "（自定义）" else "（默认）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
                     text = "以下为只读的源视频参数。导出会沿用每个视频自己的分辨率、帧率、时长、视频流平均码率和音频；不会提供质量选项。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -931,7 +938,7 @@ fun ExportTasksScreen(
             Text(
                 text = when {
                     state.isExporting -> "导出中：使用硬件解码、GPU 调色和硬件编码。"
-                    else -> "导出已结束。成片保存在媒体库的 DCIM/LookLab 目录。"
+                    else -> "导出已结束。成片保存在各自任务的输出目录；可在设置中更改之后的默认位置。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
