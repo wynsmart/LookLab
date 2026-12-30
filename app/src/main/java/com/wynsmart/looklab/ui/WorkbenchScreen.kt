@@ -931,7 +931,7 @@ fun ExportTasksScreen(
             Text(
                 text = when {
                     state.isExporting -> "导出中：使用硬件解码、GPU 调色和硬件编码。"
-                    else -> "导出已结束。成片保存在媒体库的 Movies/LookLab 目录。"
+                    else -> "导出已结束。成片保存在媒体库的 DCIM/LookLab 目录。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

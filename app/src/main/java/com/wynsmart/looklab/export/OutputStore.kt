@@ -18,7 +18,7 @@ data class PublishedOutput(
 
 object OutputStore {
     private const val FOLDER = "LookLab"
-    private const val RELATIVE_PATH = "Movies/$FOLDER"
+    private const val RELATIVE_PATH = "DCIM/$FOLDER"
 
     fun publish(
         context: Context,
@@ -63,11 +63,11 @@ object OutputStore {
                 runCatching { resolver.delete(target, null, null) }
                 throw e
             }
-            return PublishedOutput(target, displayName, "Movies/$FOLDER")
+            return PublishedOutput(target, displayName, RELATIVE_PATH)
         }
 
         val directory = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
+            context.getExternalFilesDir(Environment.DIRECTORY_DCIM) ?: context.filesDir,
             FOLDER,
         ).apply { mkdirs() }
         val target = File(directory, displayName)
@@ -122,7 +122,7 @@ object OutputStore {
 
     private fun existingFileNames(context: Context): Set<String> {
         val directory = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
+            context.getExternalFilesDir(Environment.DIRECTORY_DCIM) ?: context.filesDir,
             FOLDER,
         )
         return directory.listFiles()?.map { it.name.lowercase(Locale.ROOT) }?.toSet() ?: emptySet()

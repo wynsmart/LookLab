@@ -19,6 +19,7 @@
 | 2026-12-29 | 第一版只支持 D-Log | D-Log2 及其 LUT 后续版本再做。 |
 | 2026-12-29 | HDR 第一版采用 HLG | v0.2.0 输出 BT.2020 + HLG OETF 的 10-bit HEVC Main10；HDR10 留待后续。 |
 | 2026-12-29 | 输出到 Movies/LookLab | 通过 MediaStore 写入；SDR 命名 `<原名>_<LUT名>_SDR.mp4`，HDR 命名 `<原名>_HDR.mp4`；同名加序号，不覆盖。 |
+| 2026-12-30 | 默认输出目录改为 DCIM/LookLab | 新导出的成片写入 MediaStore 的 DCIM/LookLab；Movies/LookLab 中的旧文件不自动迁移；命名与防覆盖规则不变。 |
 | 2026-12-29 | 保留源元数据 | 复制 mvhd/tkhd/mdhd 时间、旋转矩阵、moov/udta（含封面/缩略图）、顶层 DJI mdta；ColorGammaSxS 更新为输出色彩空间；音频原样复制。 |
 | 2026-12-29 | LUT 类型按第一版约定 | 33³、D-Log → Rec.709 SDR；文件名含 D-Log2/D-Log M 的 LUT 拒绝；一个批次使用一个 LUT。 |
 | 2026-12-29 | HDR 能力在导出前检查 | 设备无 HEVC Main10 编码器时禁用 HDR 并说明；8-bit D-Log 可导出 HDR 但显示受限提示。 |
@@ -236,7 +237,7 @@ LookLab 目前只有应用内自动更新。用户拍下 Log 视频（例如 D-L
 
 ### 输出细节
 
-- [x] 输出位置和命名规则：已按 Movies/LookLab 和上述命名规则实现；同名加序号，不覆盖已有文件。
+- [x] 输出位置和命名规则：当前默认输出 DCIM/LookLab，沿用上述命名规则；同名加序号，不覆盖已有文件。
 - [ ] 可变帧率（VFR）视频如何继承帧率？源参数读取失败时如何提示？
 - [x] 输出的 MP4 是否需要保留厂商私有 data 流和封面图：v0.2.0 保留主视频流与音频、`udta` 封面/缩略图，不保留私有 data 轨道。
 
