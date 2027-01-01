@@ -147,6 +147,14 @@ class VideoExportEngine(private val context: Context) {
             val videoTrack = findVideoTrack(videoExtractor, video)
             videoExtractor.selectTrack(videoTrack)
             val decoderFormat = videoExtractor.getTrackFormat(videoTrack)
+            // MediaCodec applies KEY_ROTATION itself when rendering to a Surface
+            // (API 23+), while the renderer still draws into the coded width/height
+            // and Mp4MetadataPatcher copies the source rotation matrix to the
+            // output track. Let the decoder deliver unrotated frames so the
+            // rotation is represented once, by the output container metadata;
+            // otherwise rotated phone/DJI clips are rotated twice and end up
+            // upright-shaped with sideways content.
+            decoderFormat.setInteger(MediaFormat.KEY_ROTATION, 0)
 
             audioExtractor.setDataSource(appContext, video.uri, null)
             val audioTrack = findFirstAudioTrack(audioExtractor)
