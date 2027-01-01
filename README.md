@@ -1,6 +1,6 @@
 # LookLab
 
-面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.3.0 支持 **D-Log / D-Log2 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
+面向 Xiaomi 14 Ultra 的 Android 影像调色工作台。当前 v0.3.1 支持 **D-Log / D-Log2 视频批量套 LUT 导出 SDR / 真 HDR**，并保留应用内自动更新。
 
 ![LookLab 自动更新界面](docs/screenshot.png)
 
@@ -9,7 +9,7 @@
 - 目标系统：Android 15（API 35）
 - GitHub：<https://github.com/wynsmart/LookLab>
 
-## 当前功能（v0.3.0）
+## 当前功能（v0.3.1）
 
 ### 调色与导出
 
@@ -21,6 +21,7 @@
 - **批量任务**：逐项显示进度、状态和失败原因；支持取消、失败重试；单项失败不影响其他视频；完成后显示编码、码率模式、目标码率和实际码率。
 - **源参数只读**：导出确认界面只能确认源参数，不提供分辨率、帧率、比特率、编码器或质量选项。
 - **输出安全**：不修改源文件；不覆盖已有成片；失败或取消不留下半成品。
+- **竖屏方向**：带旋转标记的竖屏视频导出后方向正确，画面内容不会侧翻（v0.3.1 修复）。
 - **元数据保留**：成片保留源视频的拍摄时间（写入 movie/track/media header）、旋转矩阵、DJI 相机元数据和 `udta` 中的封面/缩略图等内容；`com.dji.camera.ColorGammaSxS` 会更新为 `Rec.709` 或 `Rec.2100 HLG`。音频原样复制。
 - **输出位置**：`DCIM/LookLab`（Android 10+ 通过 MediaStore 写入，并保留 MediaStore 的拍摄时间字段）。此前版本写入 `Movies/LookLab` 的旧文件不会自动迁移。
 - **设置页**：显示当前输出目录，可通过系统文件夹选择器自定义，或一键恢复默认；自定义目录的访问权限会持久化，只影响之后的导出。
@@ -45,11 +46,11 @@
 
 - 视频支持 **D-Log 与 D-Log2**；D-Log M 及其他 Log 类型暂不支持。同一批次只允许一种 Log 类型，并使用一个匹配的 LUT。
 - LUT 支持 **D-Log / D-Log2 → Rec.709 SDR** 的 **33³ 与 65³** `.cube`。输入类型按文件名识别；文件名未标注类型的旧 LUT 继续按 D-Log 使用，界面标记为“D-Log（未标注）”。
-- HDR 采用 **HLG**；HDR10 不在 v0.3.0 中，保留为未排期候选。HDR 输出不使用 Rec.709 LUT。
+- HDR 采用 **HLG**；HDR10 不在 v0.3.1 中，保留为未排期候选。HDR 输出不使用 Rec.709 LUT。
 - D-Log2 HDR 的最终观感与 4K HEVC Main10 真机导出需要在 Xiaomi 14 Ultra 上验证；模拟器只验证了识别、队列规则和 SDR 链路。
 - **批量导出目前需要保持应用在前台**；后台持续任务和通知栏进度还未实现。
 - 8-bit D-Log / D-Log2 源视频可以选择 HDR，但界面会提示高光层次和渐变受源素材限制；真 HDR 建议使用 10-bit Log。
-- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.3.0 范围内。
+- 基础调色（曝光、白平衡、曲线等）和 RAW 照片不在 v0.3.1 范围内。
 - 厂商私有 data 轨道不保留；`udta` 中的封面图和缩略图会保留。
 - 音频当前只做原样复制（目标素材为 DJI 常见的 AAC）；未实现其他音频编码的转码回退。
 
@@ -109,7 +110,7 @@ Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
 然后发布版本：
 
 ```bash
-./scripts/publish.sh 0.3.0
+./scripts/publish.sh 0.3.1
 ```
 
 脚本会更新 `version.properties`、生成 Release Notes 模板（除非已有 `docs/RELEASE_NOTES_v<version>.md`）、提交并推送代码、构建签名 APK、推送 tag，最后用 `gh` 创建 GitHub Release 并上传：
@@ -120,7 +121,7 @@ Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
 非交互模式：
 
 ```bash
-ASSUME_YES=1 ./scripts/publish.sh 0.3.0
+ASSUME_YES=1 ./scripts/publish.sh 0.3.1
 ```
 
 ### 签名注意
@@ -161,6 +162,7 @@ docs/
   RELEASE_NOTES_TEMPLATE.md      Release Notes 模板
   RELEASE_NOTES_v0.2.1.md        v0.2.1 发布说明
   RELEASE_NOTES_v0.3.0.md        v0.3.0 发布说明
+  RELEASE_NOTES_v0.3.1.md        v0.3.1 发布说明
   specs/                         spec、路线图和实现验证记录
 version.properties               版本号唯一来源
 ```
@@ -176,5 +178,6 @@ version.properties               版本号唯一来源
 - [v0.2.0 实现与验证记录](docs/specs/notes/v0.2.0-validation.md)
 - [v0.2.1 码率控制修复与验证记录](docs/specs/notes/v0.2.1-validation.md)
 - [v0.3.0 D-Log2 实现与验证记录](docs/specs/notes/v0.3.0-validation.md)
+- [竖屏旋转导出 bug 修复记录](docs/specs/notes/portrait-rotation-fix.md)
 
 后续可以继续加入：基础调色、HDR10、D-Log M、面向 Xiaomi 14 Ultra 的拍摄与色彩工作流、预设分享与云同步。
