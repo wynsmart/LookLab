@@ -1,7 +1,7 @@
 # 竖屏旋转导出 bug 修复记录
 
 - 日期：2027-01-01
-- 状态：已修复，随 v0.3.1 发布（v0.3.0 的 APK 仍包含该问题）
+- 状态：已在 v0.3.1 修复并发布（v0.3.0 的 APK 仍包含该问题）
 
 ## 现象
 
@@ -23,3 +23,10 @@ Android `MediaCodec` 在 Surface 输出模式下会自动应用 `MediaFormat.KEY
 - 模拟器 `looklab_test`（Android 15 arm64，debug 构建）导入并导出 SDR 成片，任务完成。
 - 导出成片为 1280×720、旋转标记 90°，与源文件一致；用 `-noautorotate` 取出的未旋转帧与源片同方向（灰度相关系数 0.998），播放器自动旋转后的画面方向正确。
 - `./gradlew --no-daemon testDebugUnitTest lintDebug` 与 `assembleDebug` 通过。
+
+## 发布记录
+
+- 2027-01-01 已发布为 GitHub Release：[v0.3.1](https://github.com/wynsmart/LookLab/releases/tag/v0.3.1)，为当前 Latest。
+- 版本：`versionName=0.3.1`、`versionCode=5`，tag 指向 `acb9b19`。
+- 签名 APK：`dist/LookLab_0.3.1.apk`（9,512,379 字节），SHA-256：`c26671455786ff750f8707b465f108e8a6bb8717bbf7aa284bd59eaf58795a50`。
+- GitHub Release 已上传 `LookLab_0.3.1.apk` 与 `LookLab_0.3.1.apk.sha256`。
