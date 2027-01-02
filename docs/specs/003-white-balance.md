@@ -1,7 +1,7 @@
 # 白平衡调整
 
 - Spec：003
-- 状态：Implemented（待发布；真机 HDR / DJI 4K 样片验证待补）
+- 状态：Implemented（随 v0.4.0 发布；真机 HDR / DJI 4K 样片验证待补）
 - 负责人：wynsmart
 - 创建日期：2027-01-01
 - 更新日期：2027-01-01
