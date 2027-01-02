@@ -42,8 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.wynsmart.looklab.color.WhiteBalanceAdjustment
+import com.wynsmart.looklab.color.WhiteBalanceMode
+import com.wynsmart.looklab.color.WhiteBalancePolicy
 import com.wynsmart.looklab.export.ExportMode
 import com.wynsmart.looklab.lut.LutMeta
 import com.wynsmart.looklab.media.VideoInfo
@@ -83,6 +88,9 @@ fun WorkbenchScreen(
     onOpenTasks: () -> Unit,
     onDismissRejected: () -> Unit,
     onMessageShown: () -> Unit,
+    onWhiteBalanceTemperatureChange: (Int) -> Unit,
+    onWhiteBalanceTintChange: (Int) -> Unit,
+    onWhiteBalanceReset: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -185,6 +193,16 @@ fun WorkbenchScreen(
                 if (state.rejected.isNotEmpty()) {
                     item {
                         RejectedCard(state = state, onDismiss = onDismissRejected)
+                    }
+                }
+                if (state.videos.isNotEmpty()) {
+                    item {
+                        WhiteBalancePanel(
+                            whiteBalance = state.whiteBalance,
+                            onTemperatureChange = onWhiteBalanceTemperatureChange,
+                            onTintChange = onWhiteBalanceTintChange,
+                            onReset = onWhiteBalanceReset,
+                        )
                     }
                 }
                 item { Spacer(Modifier.height(4.dp)) }
@@ -646,7 +664,11 @@ fun LutLibraryDialog(
 @Composable
 fun PreviewDialog(
     preview: PreviewState,
+    whiteBalance: WhiteBalanceAdjustment,
     onSeek: (Long) -> Unit,
+    onWhiteBalanceTemperatureChange: (Int) -> Unit,
+    onWhiteBalanceTintChange: (Int) -> Unit,
+    onWhiteBalanceReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Dialog(
@@ -661,7 +683,11 @@ fun PreviewDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
         ) {
-            Column(Modifier.padding(22.dp)) {
+            Column(
+                Modifier
+                    .padding(22.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -757,6 +783,13 @@ fun PreviewDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                WhiteBalancePanel(
+                    whiteBalance = whiteBalance,
+                    onTemperatureChange = onWhiteBalanceTemperatureChange,
+                    onTintChange = onWhiteBalanceTintChange,
+                    onReset = onWhiteBalanceReset,
+                )
                 if (preview.note.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -774,6 +807,158 @@ fun PreviewDialog(
         }
     }
 }
+
+@Composable
+private fun WhiteBalancePanel(
+    whiteBalance: WhiteBalanceAdjustment,
+    onTemperatureChange: (Int) -> Unit,
+    onTintChange: (Int) -> Unit,
+    onReset: () -> Unit,
+) {
+    val absolute = whiteBalance.mode == WhiteBalanceMode.ABSOLUTE
+    val sourceKelvin = whiteBalance.sourceKelvin
+    val title = if (absolute) {
+        "白平衡 · 绝对（源 ${sourceKelvin ?: "--"}K）"
+    } else {
+        "白平衡 · 相对"
+    }
+    val hint = if (absolute) {
+        "色温使用绝对目标值，默认等于源白平衡；色调相对原片。"
+    } else {
+        "源素材缺少一致的白平衡元数据，使用相对调整；0 表示原片。"
+    }
+    val temperatureValue = if (absolute) {
+        (whiteBalance.targetKelvin ?: sourceKelvin ?: WhiteBalancePolicy.REFERENCE_KELVIN).toFloat()
+    } else {
+        whiteBalance.relativeTemperature.toFloat()
+    }
+    var temperature by remember { mutableFloatStateOf(temperatureValue) }
+    LaunchedEffect(temperatureValue) { temperature = temperatureValue }
+    var tint by remember { mutableFloatStateOf(whiteBalance.tint.toFloat()) }
+    LaunchedEffect(whiteBalance.tint) { tint = whiteBalance.tint.toFloat() }
+
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp,
+                    )
+                }
+                TextButton(onClick = onReset, enabled = !whiteBalance.isDefault) {
+                    Text("重置")
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "色温",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (absolute) {
+                        "${temperature.roundToInt()} K"
+                    } else {
+                        signedNumber(temperature.roundToInt())
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = temperature,
+                onValueChange = { temperature = it },
+                onValueChangeFinished = {
+                    val rounded = if (absolute) {
+                        WhiteBalancePolicy.clampKelvin(temperature.roundToInt())
+                    } else {
+                        WhiteBalancePolicy.clampRelative(temperature.roundToInt())
+                    }
+                    temperature = rounded.toFloat()
+                    onTemperatureChange(rounded)
+                },
+                valueRange = if (absolute) {
+                    WhiteBalancePolicy.MIN_KELVIN.toFloat()..WhiteBalancePolicy.MAX_KELVIN.toFloat()
+                } else {
+                    WhiteBalancePolicy.RELATIVE_MIN.toFloat()..WhiteBalancePolicy.RELATIVE_MAX.toFloat()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (absolute) "${WhiteBalancePolicy.MIN_KELVIN} K" else "${WhiteBalancePolicy.RELATIVE_MIN} 偏冷",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (absolute) "${WhiteBalancePolicy.MAX_KELVIN} K" else "+${WhiteBalancePolicy.RELATIVE_MAX} 偏暖",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "色调（相对原片）",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = signedNumber(tint.roundToInt()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = tint,
+                onValueChange = { tint = it },
+                onValueChangeFinished = {
+                    val rounded = WhiteBalancePolicy.clampTint(tint.roundToInt())
+                    tint = rounded.toFloat()
+                    onTintChange(rounded)
+                },
+                valueRange = WhiteBalancePolicy.TINT_MIN.toFloat()..WhiteBalancePolicy.TINT_MAX.toFloat(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "偏绿",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "偏品红",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private fun signedNumber(value: Int): String = if (value > 0) "+$value" else value.toString()
 
 @Composable
 fun ExportConfirmDialog(

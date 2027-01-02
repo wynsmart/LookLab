@@ -23,6 +23,7 @@ object LookColorMath {
     const val DLOG_LOG_SLOPE = 0.256662970719888f
     const val DLOG_LIN_SLOPE = 0.9892f
     const val DLOG_LIN_OFFSET = 0.0108f
+    const val DLOG_LINEAR_BREAK = 0.0078174274f
 
     // D-Gamut (D65) -> BT.2020 (D65), derived from DJI's D-Gamut -> ACES2065-1
     // matrix and the standard ACES AP0 -> Rec.2020 transform.
@@ -77,6 +78,22 @@ object LookColorMath {
     }
 
     /**
+     * Forward D-Log transfer, inverse of [dlogToLinear] for encoded values in
+     * [0, 1]. Linear values outside the nominal range are allowed so that a
+     * white-balance gain can be applied in linear light and written back to Log
+     * before the SDR LUT stage.
+     */
+    fun linearToDlog(linear: Float): Float {
+        val encoded = if (linear < DLOG_LINEAR_BREAK) {
+            linear * DLOG_TOE_SLOPE + DLOG_TOE_OFFSET
+        } else {
+            DLOG_LOG_OFFSET +
+                DLOG_LOG_SLOPE * kotlin.math.log10((linear * DLOG_LIN_SLOPE + DLOG_LIN_OFFSET).coerceAtLeast(1e-10f))
+        }
+        return encoded.coerceIn(0f, 1f)
+    }
+
+    /**
      * DJI D-Log2 inverse transfer. The final linear value is scene-linear and is
      * not clamped; the HDR pipeline clamps and tone maps after the gamut matrix.
      */
@@ -91,6 +108,17 @@ object LookColorMath {
             }
             else -> (value - DLOG2_B2) / DLOG2_K2 + DLOG2_LINEAR_BREAK_2
         }
+    }
+
+    /** Forward D-Log2 transfer, inverse of [dlog2ToLinear] within [0, 1]. */
+    fun linearToDlog2(linear: Float): Float {
+        val encoded = when {
+            linear >= DLOG2_LINEAR_BREAK_1 -> log2(linear / DLOG2_LOG_SCALE + 1f) / DLOG2_A
+            linear >= DLOG2_LINEAR_BREAK_2 ->
+                DLOG2_K1 * (log2(linear) - log2(DLOG2_LINEAR_BREAK_1)) + DLOG2_B1
+            else -> DLOG2_K2 * (linear - DLOG2_LINEAR_BREAK_2) + DLOG2_B2
+        }
+        return encoded.coerceIn(0f, 1f)
     }
 
     /** HLG OETF from BT.2100 (scene-linear E in [0,1]). */
@@ -124,17 +152,26 @@ object LookColorMath {
      * This is the CPU twin of the GLSL shader used for export and is used for
      * approximate HDR previews on an SDR screen.
      */
-    fun dlogRgbToHlgSceneLinear(r: Float, g: Float, b: Float): FloatArray =
-        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG)
+    fun dlogRgbToHlgSceneLinear(r: Float, g: Float, b: Float, gains: FloatArray? = null): FloatArray =
+        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG, gains)
 
-    fun dlog2RgbToHlgSceneLinear(r: Float, g: Float, b: Float): FloatArray =
-        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG2)
+    fun dlog2RgbToHlgSceneLinear(r: Float, g: Float, b: Float, gains: FloatArray? = null): FloatArray =
+        rgbToHlgSceneLinear(r, g, b, LogType.D_LOG2, gains)
 
-    private fun rgbToHlgSceneLinear(r: Float, g: Float, b: Float, logType: LogType): FloatArray {
+    private fun rgbToHlgSceneLinear(
+        r: Float,
+        g: Float,
+        b: Float,
+        logType: LogType,
+        gains: FloatArray? = null,
+    ): FloatArray {
         val dlog2 = logType == LogType.D_LOG2
-        val lr = if (dlog2) dlog2ToLinear(r) else dlogToLinear(r)
-        val lg = if (dlog2) dlog2ToLinear(g) else dlogToLinear(g)
-        val lb = if (dlog2) dlog2ToLinear(b) else dlogToLinear(b)
+        val gainR = gains?.get(0) ?: 1f
+        val gainG = gains?.get(1) ?: 1f
+        val gainB = gains?.get(2) ?: 1f
+        val lr = (if (dlog2) dlog2ToLinear(r) else dlogToLinear(r)) * gainR
+        val lg = (if (dlog2) dlog2ToLinear(g) else dlogToLinear(g)) * gainG
+        val lb = (if (dlog2) dlog2ToLinear(b) else dlogToLinear(b)) * gainB
         val matrix = if (dlog2) D_GAMUT2_TO_BT2020 else D_GAMUT_TO_BT2020
         val gain = if (dlog2) DLOG2_HDR_GAIN else 1f
         var br = (matrix[0] * lr + matrix[1] * lg + matrix[2] * lb) * gain
@@ -171,12 +208,40 @@ object LookColorMath {
      * approximation, used for frame previews. D-Log2 selects its own curve,
      * gamut matrix and the 0.265 HDR gain.
      */
-    fun fillHdrPreview(r: Float, g: Float, b: Float, out: FloatArray, logType: LogType) {
-        val scene = rgbToHlgSceneLinear(r, g, b, logType)
+    fun fillHdrPreview(
+        r: Float,
+        g: Float,
+        b: Float,
+        out: FloatArray,
+        logType: LogType,
+        gains: FloatArray? = null,
+    ) {
+        val scene = rgbToHlgSceneLinear(r, g, b, logType, gains)
         val display = hlgSceneLinearToDisplaySdr(scene[0], scene[1], scene[2])
         out[0] = display[0]
         out[1] = display[1]
         out[2] = display[2]
+    }
+
+    /**
+     * Applies linear-light white-balance gains and re-encodes the pixel to the
+     * source Log curve so the SDR LUT receives the same kind of input as before.
+     */
+    fun fillWhiteBalancedLog(
+        r: Float,
+        g: Float,
+        b: Float,
+        out: FloatArray,
+        logType: LogType,
+        gains: FloatArray,
+    ) {
+        val dlog2 = logType == LogType.D_LOG2
+        val lr = (if (dlog2) dlog2ToLinear(r) else dlogToLinear(r)) * gains[0]
+        val lg = (if (dlog2) dlog2ToLinear(g) else dlogToLinear(g)) * gains[1]
+        val lb = (if (dlog2) dlog2ToLinear(b) else dlogToLinear(b)) * gains[2]
+        out[0] = if (dlog2) linearToDlog2(lr) else linearToDlog(lr)
+        out[1] = if (dlog2) linearToDlog2(lg) else linearToDlog(lg)
+        out[2] = if (dlog2) linearToDlog2(lb) else linearToDlog(lb)
     }
 
     /**

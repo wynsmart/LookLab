@@ -40,6 +40,7 @@ class VideoColorRenderer(
     private val mode: ExportMode,
     lut: Lut3D?,
     private val logType: LogType = LogType.D_LOG,
+    whiteBalanceGains: FloatArray = floatArrayOf(1f, 1f, 1f),
 ) {
     private val tag = "LookLabRenderer"
     private val frameLock = Object()
@@ -61,8 +62,11 @@ class VideoColorRenderer(
     private val lutMaxLocation: Int
     private val ditherLocation: Int
     private val modeLocation: Int
+    private val whiteBalanceLocation: Int
     private val callbackThread: HandlerThread
     private val ditherAmount: Float
+    private val whiteBalance: FloatArray = whiteBalanceGains.copyOf()
+    private val whiteBalanceEnabled: Boolean = whiteBalance.any { kotlin.math.abs(it - 1f) > 1e-6f }
 
     private val surfaceTexture: SurfaceTexture
     val decoderSurface: Surface
@@ -142,7 +146,7 @@ class VideoColorRenderer(
             uploadLut(lut)
         }
 
-        program = createProgram(buildFragmentShader(mode == ExportMode.HDR, logType))
+        program = createProgram(buildFragmentShader(mode == ExportMode.HDR, logType, whiteBalanceEnabled))
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
         texCoordLocation = GLES20.glGetAttribLocation(program, "aTexCoord")
         texMatrixLocation = GLES20.glGetUniformLocation(program, "uTexMatrix")
@@ -152,6 +156,7 @@ class VideoColorRenderer(
         lutMaxLocation = GLES20.glGetUniformLocation(program, "uLutMax")
         ditherLocation = GLES20.glGetUniformLocation(program, "uDither")
         modeLocation = GLES20.glGetUniformLocation(program, "uMode")
+        whiteBalanceLocation = GLES20.glGetUniformLocation(program, "uWhiteBalance")
 
         callbackThread = HandlerThread("LookLab-FrameCallback").apply { start() }
         surfaceTexture = SurfaceTexture(frameTextureId).apply {
@@ -287,7 +292,11 @@ class VideoColorRenderer(
         return shader
     }
 
-    private fun buildFragmentShader(hdr: Boolean, logType: LogType): String {
+    private fun buildFragmentShader(
+        hdr: Boolean,
+        logType: LogType,
+        whiteBalanceEnabled: Boolean,
+    ): String {
         val dlog2 = logType == LogType.D_LOG2
         val matrix = if (dlog2) LookColorMath.D_GAMUT2_TO_BT2020 else LookColorMath.D_GAMUT_TO_BT2020
         fun row(row: Int): String = String.format(
@@ -300,14 +309,32 @@ class VideoColorRenderer(
         val matrixRow0 = row(0)
         val matrixRow1 = row(1)
         val matrixRow2 = row(2)
+        val whiteBalanceMultiply = if (whiteBalanceEnabled) "linear *= uWhiteBalance;" else ""
+        val sdrDecode = if (dlog2) "dlog2ToLinear" else "dlogToLinear"
+        val sdrEncode = if (dlog2) "linearToDlog2" else "linearToDlog"
         val hdrBody = if (!hdr) {
-            """
-                vec3 color = clamp((v - uLutMin) / max(uLutMax - uLutMin, vec3(1e-5)), 0.0, 1.0);
-                color = texture(uLut, color).rgb;
-            """.trimIndent()
+            if (!whiteBalanceEnabled) {
+                """
+                    vec3 color = clamp((v - uLutMin) / max(uLutMax - uLutMin, vec3(1e-5)), 0.0, 1.0);
+                    color = texture(uLut, color).rgb;
+                """.trimIndent()
+            } else {
+                """
+                    vec3 linear = vec3($sdrDecode(v.r), $sdrDecode(v.g), $sdrDecode(v.b));
+                    linear *= uWhiteBalance;
+                    vec3 balanced = clamp(
+                        vec3($sdrEncode(linear.r), $sdrEncode(linear.g), $sdrEncode(linear.b)),
+                        0.0,
+                        1.0
+                    );
+                    vec3 lutColor = clamp((balanced - uLutMin) / max(uLutMax - uLutMin, vec3(1e-5)), 0.0, 1.0);
+                    vec3 color = texture(uLut, lutColor).rgb;
+                """.trimIndent()
+            }
         } else if (dlog2) {
             """
                 vec3 linear = vec3(dlog2ToLinear(v.r), dlog2ToLinear(v.g), dlog2ToLinear(v.b));
+                $whiteBalanceMultiply
                 vec3 bt = vec3(
                     dot(vec3($matrixRow0), linear),
                     dot(vec3($matrixRow1), linear),
@@ -326,6 +353,7 @@ class VideoColorRenderer(
         } else {
             """
                 vec3 linear = vec3(dlogToLinear(v.r), dlogToLinear(v.g), dlogToLinear(v.b));
+                $whiteBalanceMultiply
                 vec3 bt = vec3(
                     dot(vec3($matrixRow0), linear),
                     dot(vec3($matrixRow1), linear),
@@ -351,6 +379,7 @@ class VideoColorRenderer(
             uniform sampler3D uLut;
             uniform vec3 uLutMin;
             uniform vec3 uLutMax;
+            uniform vec3 uWhiteBalance;
             uniform float uDither;
             uniform int uMode;
             in vec2 vTexCoord;
@@ -377,6 +406,26 @@ class VideoColorRenderer(
                     return exp2((x - dlog2B1) / dlog2K1 + log2(dlog2Limit1));
                 }
                 return (x - dlog2B2) / dlog2K2 + dlog2Limit2;
+            }
+
+            float linearToDlog(float x) {
+                if (x < 0.0078174274) return x * 6.025 + 0.0929;
+                return 0.58455504907396 + 0.256662970719888 * log(x * 0.9892 + 0.0108) / 2.302585092994046;
+            }
+
+            float linearToDlog2(float x) {
+                const float dlog2H = 475.0;
+                const float dlog2A = 16.285770761945304;
+                const float dlog2K1 = 0.059439938321493;
+                const float dlog2B1 = 0.304985337243402;
+                const float dlog2K2 = 2.960935245492250;
+                const float dlog2B2 = 0.148314799066323;
+                const float dlog2Limit1 = 0.18;
+                const float dlog2Limit2 = 0.028961695254132;
+                float scale = dlog2H / (exp2(dlog2A) - 1.0);
+                if (x >= dlog2Limit1) return log2(x / scale + 1.0) / dlog2A;
+                if (x >= dlog2Limit2) return dlog2K1 * (log2(x) - log2(dlog2Limit1)) + dlog2B1;
+                return dlog2K2 * (x - dlog2Limit2) + dlog2B2;
             }
 
             float softKnee(float value) {
@@ -441,6 +490,9 @@ class VideoColorRenderer(
             GLES20.glUniform1i(modeLocation, 0)
         } else {
             GLES20.glUniform1i(modeLocation, 1)
+        }
+        if (whiteBalanceLocation >= 0) {
+            GLES20.glUniform3fv(whiteBalanceLocation, 1, whiteBalance, 0)
         }
         GLES20.glUniform1f(ditherLocation, ditherAmount)
 

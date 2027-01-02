@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlin.math.roundToInt
 
 internal data class Mp4TrackInfo(
     val handler: String,
@@ -37,6 +38,8 @@ internal data class Mp4Metadata(
     val movieCreationTimeSeconds: Long?,
     val movieModificationTimeSeconds: Long?,
     val colorGamma: String?,
+    val whiteBalanceKelvin: Int?,
+    val whiteBalanceTintCc: Int?,
     val tracks: List<Mp4TrackInfo>,
     val primaryVideo: Mp4TrackInfo?,
     val primaryAudio: Mp4TrackInfo?,
@@ -132,9 +135,14 @@ internal object Mp4MetadataReader {
         }
 
         var colorGamma: String? = null
-        for (box in topLevel + moovMetadata) {
-            if (box.readType(4) != "meta") continue
-            colorGamma = colorGamma ?: readMetaString(box, COLOR_GAMMA_KEY)
+        var whiteBalanceKelvin: Int? = null
+        var whiteBalanceTintCc: Int? = null
+        for (container in topLevel + moovMetadata) {
+            for (meta in metadataLeafBoxes(container)) {
+                colorGamma = colorGamma ?: readMetaString(meta, COLOR_GAMMA_KEY)
+                whiteBalanceKelvin = whiteBalanceKelvin ?: readMetaInt(meta, WHITE_BALANCE_KELVIN_KEY)
+                whiteBalanceTintCc = whiteBalanceTintCc ?: readMetaInt(meta, WHITE_BALANCE_TINT_CC_KEY)
+            }
         }
 
         val primaryVideo = tracks
@@ -147,6 +155,8 @@ internal object Mp4MetadataReader {
             movieCreationTimeSeconds = movieCreation,
             movieModificationTimeSeconds = movieModification,
             colorGamma = colorGamma,
+            whiteBalanceKelvin = whiteBalanceKelvin,
+            whiteBalanceTintCc = whiteBalanceTintCc,
             tracks = tracks,
             primaryVideo = primaryVideo,
             primaryAudio = primaryAudio,
@@ -342,6 +352,16 @@ private fun metaChildrenStart(meta: ByteArray): Int {
     return if (meta.size >= 12 && meta.u32(8) == 0L) 12 else 8
 }
 
+private fun metadataLeafBoxes(container: ByteArray): List<ByteArray> {
+    return when (container.readType(4)) {
+        "meta" -> listOf(container)
+        "udta" -> parseBoxes(container, 8, container.size)
+            .filter { it.type == "meta" }
+            .map { container.copyOfRange(it.offset, it.offset + it.size) }
+        else -> emptyList()
+    }
+}
+
 private fun readMetaString(meta: ByteArray, key: String): String? {
     val start = metaChildrenStart(meta)
     val children = parseBoxes(meta, start, meta.size)
@@ -355,6 +375,11 @@ private fun readMetaString(meta: ByteArray, key: String): String? {
     val dataBox = parseBoxes(meta, item.offset + 8, item.offset + item.size)
         .firstOrNull { it.type == "data" } ?: return null
     return String(meta, dataBox.offset + dataBox.headerSize + 8, dataBox.size - dataBox.headerSize - 8, Charsets.UTF_8)
+}
+
+private fun readMetaInt(meta: ByteArray, key: String): Int? {
+    val raw = readMetaString(meta, key)?.trim() ?: return null
+    return raw.toIntOrNull() ?: raw.toDoubleOrNull()?.roundToInt()
 }
 
 private fun readMdtaKeys(bytes: ByteArray, box: RawBox): List<String> {
@@ -386,24 +411,33 @@ private fun readMdtaItems(bytes: ByteArray, ilst: RawBox): List<MdtaItem> {
     return items
 }
 
-internal fun updateMetaColorGamma(meta: ByteArray, newValue: String): ByteArray {
+internal fun updateMetaColorGamma(meta: ByteArray, newValue: String): ByteArray =
+    updateMetaTags(meta, mapOf(COLOR_GAMMA_KEY to newValue))
+
+/**
+ * Updates or removes mdta string items by key. A null value removes the item
+ * from ilst; keys that are not present are left untouched. Removing an item
+ * leaves its key declaration in the keys box, which is valid for mdta.
+ */
+internal fun updateMetaTags(meta: ByteArray, updates: Map<String, String?>): ByteArray {
+    if (updates.isEmpty()) return meta
     val start = metaChildrenStart(meta)
     val children = parseBoxes(meta, start, meta.size)
     val keysBox = children.firstOrNull { it.type == "keys" } ?: return meta
     val ilstBox = children.firstOrNull { it.type == "ilst" } ?: return meta
     val keys = readMdtaKeys(meta, keysBox)
-    val index = keys.indexOf(COLOR_GAMMA_KEY) + 1
-    if (index == 0) return meta
+    val keyByIndex = keys.withIndex().associate { (index, key) -> index + 1 to key }
     val items = readMdtaItems(meta, ilstBox)
-    if (items.none { it.keyIndex == index }) return meta
 
     val newItems = ArrayList<ByteArray>()
     for (item in items) {
         val original = meta.copyOfRange(item.offset, item.offset + item.size)
-        if (item.keyIndex != index) {
+        val key = keyByIndex[item.keyIndex]
+        if (key == null || !updates.containsKey(key)) {
             newItems.add(original)
             continue
         }
+        val newValue = updates[key] ?: continue
         val childrenStart = item.offset + 8
         val itemChildren = parseBoxes(meta, childrenStart, item.offset + item.size)
         val rebuiltChildren = ArrayList<ByteArray>()
@@ -428,10 +462,10 @@ internal fun updateMetaColorGamma(meta: ByteArray, newValue: String): ByteArray 
         val itemPayload = rebuiltChildren.fold(ByteArray(0)) { acc, child -> acc + child }
         val rebuiltItem = ByteArray(8 + itemPayload.size)
         rebuiltItem.putU32(0, rebuiltItem.size.toLong())
-        rebuiltItem[4] = (index ushr 24).toByte()
-        rebuiltItem[5] = (index ushr 16).toByte()
-        rebuiltItem[6] = (index ushr 8).toByte()
-        rebuiltItem[7] = index.toByte()
+        rebuiltItem[4] = (item.keyIndex ushr 24).toByte()
+        rebuiltItem[5] = (item.keyIndex ushr 16).toByte()
+        rebuiltItem[6] = (item.keyIndex ushr 8).toByte()
+        rebuiltItem[7] = item.keyIndex.toByte()
         itemPayload.copyInto(rebuiltItem, 8)
         newItems.add(rebuiltItem)
     }
@@ -444,6 +478,29 @@ internal fun updateMetaColorGamma(meta: ByteArray, newValue: String): ByteArray 
     val body = prefix + newChildren
     body.putU32(0, body.size.toLong())
     return body
+}
+
+/**
+ * Applies mdta updates to a direct meta box or to meta boxes nested inside a
+ * udta container (QuickTime-style metadata). Other boxes are returned as-is.
+ */
+internal fun updateMetaContainers(container: ByteArray, updates: Map<String, String?>): ByteArray {
+    return when (container.readType(4)) {
+        "meta" -> updateMetaTags(container, updates)
+        "udta" -> {
+            val children = parseBoxes(container, 8, container.size)
+            if (children.none { it.type == "meta" }) {
+                container
+            } else {
+                val parts = children.map { child ->
+                    val raw = container.copyOfRange(child.offset, child.offset + child.size)
+                    if (child.type == "meta") updateMetaTags(raw, updates) else raw
+                }
+                buildBox("udta", parts.fold(ByteArray(0)) { acc, part -> acc + part })
+            }
+        }
+        else -> container
+    }
 }
 
 private fun buildBox(type: String, payload: ByteArray): ByteArray {
@@ -461,8 +518,24 @@ internal object Mp4MetadataPatcher {
      * and a modified copy of the source's mdta metadata (ColorGammaSxS is
      * updated to the output color space).
      */
-    fun patch(outputFile: File, source: Mp4Metadata?, colorGammaValue: String) {
+    fun patch(
+        outputFile: File,
+        source: Mp4Metadata?,
+        colorGammaValue: String,
+        whiteBalanceKelvin: Int? = null,
+        whiteBalanceTintCc: Int? = null,
+        removeWhiteBalance: Boolean = false,
+    ) {
         if (source == null) return
+        val tagUpdates = LinkedHashMap<String, String?>()
+        tagUpdates[COLOR_GAMMA_KEY] = colorGammaValue
+        if (removeWhiteBalance) {
+            tagUpdates[WHITE_BALANCE_KELVIN_KEY] = null
+            tagUpdates[WHITE_BALANCE_TINT_CC_KEY] = null
+        } else {
+            whiteBalanceKelvin?.let { tagUpdates[WHITE_BALANCE_KELVIN_KEY] = it.toString() }
+            whiteBalanceTintCc?.let { tagUpdates[WHITE_BALANCE_TINT_CC_KEY] = it.toString() }
+        }
         val temp = File(outputFile.parentFile, ".${outputFile.name}.meta.tmp")
         var input: RandomAccessFile? = null
         try {
@@ -473,7 +546,7 @@ internal object Mp4MetadataPatcher {
             val moovBytes = ByteArray(moovBox.size.toInt())
             input.seek(moovBox.offset)
             input.readFully(moovBytes)
-            val patchedMoov = patchMoov(moovBytes, source, colorGammaValue)
+            val patchedMoov = patchMoov(moovBytes, source, tagUpdates)
             // MediaMuxer on recent Android writes moov before mdat. We always
             // move moov to the end while patching; chunks in mdat then move
             // earlier by the size of every removed box that preceded it.
@@ -496,9 +569,7 @@ internal object Mp4MetadataPatcher {
                 }
                 output.write(patchedMoov)
                 for (box in source.topLevelMetadataBoxes) {
-                    val type = box.readType(4)
-                    val bytes = if (type == "meta") updateMetaColorGamma(box, colorGammaValue) else box
-                    output.write(bytes)
+                    output.write(updateMetaContainers(box, tagUpdates))
                 }
             }
             input.close()
@@ -515,7 +586,7 @@ internal object Mp4MetadataPatcher {
         }
     }
 
-    private fun patchMoov(moov: ByteArray, source: Mp4Metadata, colorGamma: String): ByteArray {
+    private fun patchMoov(moov: ByteArray, source: Mp4Metadata, tagUpdates: Map<String, String?>): ByteArray {
         val children = parseBoxes(moov, 8, moov.size)
         val parts = ArrayList<ByteArray>()
         for (box in children) {
@@ -528,7 +599,7 @@ internal object Mp4MetadataPatcher {
             }
         }
         for (box in source.moovMetadataBoxes) {
-            parts.add(if (box.readType(4) == "meta") updateMetaColorGamma(box, colorGamma) else box)
+            parts.add(updateMetaContainers(box, tagUpdates))
         }
         return buildBox("moov", parts.fold(ByteArray(0)) { acc, part -> acc + part })
     }
@@ -710,3 +781,5 @@ internal object Mp4MetadataPatcher {
 internal val VIDEO_CODECS = setOf("hvc1", "hev1", "avc1", "avc3", "vp09", "av01", "mp4v")
 internal val IMAGE_CODECS = setOf("mjpa", "mjpb", "jpeg", "png", "raw")
 internal const val COLOR_GAMMA_KEY = "com.dji.camera.ColorGammaSxS"
+internal const val WHITE_BALANCE_KELVIN_KEY = "com.dji.camera.WhiteBalanceKelvin"
+internal const val WHITE_BALANCE_TINT_CC_KEY = "com.dji.camera.WhiteBalanceTintCc"

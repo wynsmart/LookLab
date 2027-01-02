@@ -6,6 +6,9 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.view.Surface
+import com.wynsmart.looklab.color.WhiteBalanceAdjustment
+import com.wynsmart.looklab.color.WhiteBalanceMath
+import com.wynsmart.looklab.color.WhiteBalancePolicy
 import com.wynsmart.looklab.lut.Lut3D
 import com.wynsmart.looklab.media.LogType
 import com.wynsmart.looklab.media.Mp4MetadataPatcher
@@ -29,6 +32,7 @@ class VideoExportEngine(private val context: Context) {
         lut: Lut3D?,
         lutName: String?,
         outputDirectory: OutputDirectory,
+        whiteBalance: WhiteBalanceAdjustment = WhiteBalanceAdjustment(),
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean,
     ): ExportResult {
@@ -41,6 +45,7 @@ class VideoExportEngine(private val context: Context) {
         }
 
         val sourceMetadata = Mp4MetadataReader.readFromUri(appContext, video.uri)
+        val whiteBalanceGains = WhiteBalanceMath.gains(whiteBalance, video.logType)
         val candidates = EncoderSelector.candidates(video, mode)
         if (candidates.isEmpty()) {
             if (mode == ExportMode.HDR) {
@@ -63,6 +68,7 @@ class VideoExportEngine(private val context: Context) {
                     mode = mode,
                     lut = lut,
                     candidate = candidate,
+                    whiteBalanceGains = whiteBalanceGains,
                     onProgress = onProgress,
                     isCancelled = isCancelled,
                 )
@@ -84,7 +90,19 @@ class VideoExportEngine(private val context: Context) {
 
         try {
             val colorGamma = if (mode == ExportMode.HDR) "Rec.2100 HLG" else "Rec.709"
-            Mp4MetadataPatcher.patch(tempFile, sourceMetadata, colorGamma)
+            val whiteBalanceMetadata = WhiteBalancePolicy.exportMetadata(
+                adjustment = whiteBalance,
+                sourceKelvin = video.whiteBalanceKelvin,
+                sourceTintCc = video.whiteBalanceTintCc,
+            )
+            Mp4MetadataPatcher.patch(
+                outputFile = tempFile,
+                source = sourceMetadata,
+                colorGammaValue = colorGamma,
+                whiteBalanceKelvin = whiteBalanceMetadata.kelvin,
+                whiteBalanceTintCc = whiteBalanceMetadata.tintCc,
+                removeWhiteBalance = whiteBalanceMetadata.remove,
+            )
             val published = OutputStore.publish(
                 context = appContext,
                 tempFile = tempFile,
@@ -131,6 +149,7 @@ class VideoExportEngine(private val context: Context) {
         mode: ExportMode,
         lut: Lut3D?,
         candidate: EncoderCandidate,
+        whiteBalanceGains: FloatArray,
         onProgress: (Float) -> Unit,
         isCancelled: () -> Boolean,
     ): EncodedInfo {
@@ -179,6 +198,7 @@ class VideoExportEngine(private val context: Context) {
                 mode = mode,
                 lut = if (mode == ExportMode.SDR) lut else null,
                 logType = video.logType,
+                whiteBalanceGains = whiteBalanceGains,
             )
 
             decoder = MediaCodec.createDecoderByType(video.videoMime)

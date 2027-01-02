@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wynsmart.looklab.color.WhiteBalanceAdjustment
+import com.wynsmart.looklab.color.WhiteBalanceMode
+import com.wynsmart.looklab.color.WhiteBalancePolicy
 import com.wynsmart.looklab.export.ExportCancelledException
 import com.wynsmart.looklab.export.ExportMode
 import com.wynsmart.looklab.export.EncoderSelector
@@ -46,6 +49,7 @@ data class ExportJob(
     val mode: ExportMode,
     val lutFileName: String?,
     val lutName: String?,
+    val whiteBalance: WhiteBalanceAdjustment = WhiteBalanceAdjustment(),
     val outputDirectory: OutputDirectory = OutputDirectory(),
     val status: JobStatus = JobStatus.PENDING,
     val progress: Float = 0f,
@@ -79,6 +83,7 @@ data class WorkbenchUiState(
     val videos: List<VideoInfo> = emptyList(),
     val rejected: List<RejectedVideo> = emptyList(),
     val mode: ExportMode = ExportMode.SDR,
+    val whiteBalance: WhiteBalanceAdjustment = WhiteBalanceAdjustment(),
     val hdrSupported: Boolean = true,
     val outputDirectory: OutputDirectory = OutputDirectory(),
     val isImportingVideos: Boolean = false,
@@ -266,7 +271,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                             existing.add(uri.toString())
                             _state.update { current ->
                                 if (current.videos.any { it.uri == uri }) current
-                                else current.copy(videos = current.videos + info)
+                                else reconcileWhiteBalance(current, current.videos + info)
                             }
                         }
                     } else {
@@ -296,8 +301,79 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun removeVideo(video: VideoInfo) {
         _state.update { current ->
-            current.copy(videos = current.videos.filterNot { it.uri == video.uri })
+            val videos = current.videos.filterNot { it.uri == video.uri }
+            reconcileWhiteBalance(current, videos)
         }
+    }
+
+    private fun reconcileWhiteBalance(
+        current: WorkbenchUiState,
+        videos: List<VideoInfo>,
+    ): WorkbenchUiState {
+        val previousHadVideos = current.videos.isNotEmpty()
+        val result = WhiteBalancePolicy.reconcile(
+            previous = current.whiteBalance,
+            previousHadVideos = previousHadVideos,
+            kelvins = videos.map { it.whiteBalanceKelvin },
+        )
+        val compositionChanged = previousHadVideos && videos.isNotEmpty() &&
+            (result.modeChanged || result.sourceChanged)
+        val message = if (compositionChanged) {
+            when {
+                result.modeChanged && result.adjustment.mode == WhiteBalanceMode.ABSOLUTE ->
+                    "批次素材已具备一致的白平衡元数据，已切换为绝对调整并重置"
+                result.modeChanged ->
+                    "批次素材缺少一致的白平衡元数据，已切换为相对调整并重置"
+                else -> "批次素材的白平衡元数据已变化，白平衡调整已重置"
+            }
+        } else {
+            current.message
+        }
+        return current.copy(videos = videos, whiteBalance = result.adjustment, message = message)
+    }
+
+    fun setWhiteBalanceTemperature(value: Int) {
+        _state.update { current ->
+            val whiteBalance = current.whiteBalance
+            val updated = when (whiteBalance.mode) {
+                WhiteBalanceMode.ABSOLUTE ->
+                    whiteBalance.copy(targetKelvin = WhiteBalancePolicy.clampKelvin(value))
+                WhiteBalanceMode.RELATIVE ->
+                    whiteBalance.copy(relativeTemperature = WhiteBalancePolicy.clampRelative(value))
+            }
+            current.copy(whiteBalance = updated)
+        }
+        refreshPreviewAfterWhiteBalance()
+    }
+
+    fun setWhiteBalanceTint(value: Int) {
+        _state.update { current ->
+            current.copy(
+                whiteBalance = current.whiteBalance.copy(
+                    tint = WhiteBalancePolicy.clampTint(value),
+                ),
+            )
+        }
+        refreshPreviewAfterWhiteBalance()
+    }
+
+    fun resetWhiteBalance() {
+        _state.update { current ->
+            val whiteBalance = current.whiteBalance
+            val reset = when (whiteBalance.mode) {
+                WhiteBalanceMode.ABSOLUTE ->
+                    whiteBalance.copy(targetKelvin = whiteBalance.sourceKelvin, tint = 0)
+                WhiteBalanceMode.RELATIVE ->
+                    whiteBalance.copy(relativeTemperature = 0, tint = 0)
+            }
+            current.copy(whiteBalance = reset)
+        }
+        refreshPreviewAfterWhiteBalance()
+    }
+
+    private fun refreshPreviewAfterWhiteBalance() {
+        val preview = _state.value.preview ?: return
+        openPreview(preview.video, preview.timeUs)
     }
 
     fun setMode(mode: ExportMode) {
@@ -348,6 +424,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 mode = current.mode,
                 lutFileName = current.selectedLutFileName,
                 lutName = current.selectedLut?.displayName,
+                whiteBalance = current.whiteBalance,
                 outputDirectory = current.outputDirectory,
             )
         }
@@ -414,6 +491,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                             lut = lut,
                             lutName = job.lutName,
                             outputDirectory = job.outputDirectory,
+                            whiteBalance = job.whiteBalance,
                             onProgress = { progress ->
                                 updateJob(job.id) { it.copy(progress = progress.coerceIn(0f, 1f)) }
                             },
@@ -516,6 +594,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             .coerceIn(0L, (durationUs - 1L).coerceAtLeast(0L))
         val mode = current.mode
         val lutFileName = current.selectedLutFileName
+        val whiteBalance = current.whiteBalance
         val requestId = ++previewRequestId
         _state.update {
             it.copy(
@@ -533,7 +612,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 val lut = if (mode == ExportMode.SDR) {
                     lutFileName?.let { loadLut(it) }
                 } else null
-                val result = PreviewGenerator.generate(app, video, mode, lut, timeUs)
+                val result = PreviewGenerator.generate(app, video, mode, lut, timeUs, whiteBalance)
                 if (requestId == previewRequestId) {
                     _state.update {
                         it.copy(

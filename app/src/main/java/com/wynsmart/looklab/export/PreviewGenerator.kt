@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import com.wynsmart.looklab.color.LookColorMath
+import com.wynsmart.looklab.color.WhiteBalanceAdjustment
+import com.wynsmart.looklab.color.WhiteBalanceMath
 import com.wynsmart.looklab.lut.Lut3D
 import com.wynsmart.looklab.media.VideoInfo
 import kotlin.math.max
@@ -23,6 +25,7 @@ object PreviewGenerator {
         mode: ExportMode,
         lut: Lut3D?,
         timeUs: Long,
+        whiteBalance: WhiteBalanceAdjustment = WhiteBalanceAdjustment(),
     ): PreviewResult {
         if (mode == ExportMode.SDR && lut == null) throw ExportException("SDR 预览需要先选择 LUT")
         val retriever = MediaMetadataRetriever()
@@ -62,6 +65,8 @@ object PreviewGenerator {
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val out = FloatArray(3)
             val hdrPreview = mode == ExportMode.HDR
+            val whiteBalanceGains = WhiteBalanceMath.gains(whiteBalance, video.logType)
+            val whiteBalanceActive = !WhiteBalanceMath.isIdentity(whiteBalanceGains)
             for (i in pixels.indices) {
                 val pixel = pixels[i]
                 val alpha = pixel ushr 24 and 0xFF
@@ -69,7 +74,17 @@ object PreviewGenerator {
                 val g = ((pixel shr 8) and 0xFF) / 255f
                 val b = (pixel and 0xFF) / 255f
                 if (hdrPreview) {
-                    LookColorMath.fillHdrPreview(r, g, b, out, video.logType)
+                    LookColorMath.fillHdrPreview(
+                        r,
+                        g,
+                        b,
+                        out,
+                        video.logType,
+                        if (whiteBalanceActive) whiteBalanceGains else null,
+                    )
+                } else if (whiteBalanceActive) {
+                    LookColorMath.fillWhiteBalancedLog(r, g, b, out, video.logType, whiteBalanceGains)
+                    lut!!.sample(out[0], out[1], out[2], out)
                 } else {
                     lut!!.sample(r, g, b, out)
                 }

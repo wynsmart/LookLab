@@ -90,6 +90,9 @@ fun LookLabApp(
                             onOpenTasks = { workbenchViewModel.showTasks(true) },
                             onDismissRejected = workbenchViewModel::dismissRejected,
                             onMessageShown = workbenchViewModel::consumeMessage,
+                            onWhiteBalanceTemperatureChange = workbenchViewModel::setWhiteBalanceTemperature,
+                            onWhiteBalanceTintChange = workbenchViewModel::setWhiteBalanceTint,
+                            onWhiteBalanceReset = workbenchViewModel::resetWhiteBalance,
                         )
                     }
 
@@ -149,7 +152,11 @@ fun LookLabApp(
     state.preview?.let { preview ->
         PreviewDialog(
             preview = preview,
+            whiteBalance = state.whiteBalance,
             onSeek = { timeUs -> workbenchViewModel.openPreview(preview.video, timeUs) },
+            onWhiteBalanceTemperatureChange = workbenchViewModel::setWhiteBalanceTemperature,
+            onWhiteBalanceTintChange = workbenchViewModel::setWhiteBalanceTint,
+            onWhiteBalanceReset = workbenchViewModel::resetWhiteBalance,
             onDismiss = workbenchViewModel::closePreview,
         )
     }
