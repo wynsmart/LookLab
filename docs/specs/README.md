@@ -16,7 +16,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 | [000](000-overview.md) | 产品概览 | Draft |
 | [001](001-lut-batch-export.md) | LUT 调色与批量导出 | In Review |
 | [002](002-dlog2-support.md) | D-Log2 支持 | Implemented（已发布；D-Log2 HDR 待真机） |
-| [003](003-white-balance.md) | 白平衡调整 | Approved |
+| [003](003-white-balance.md) | 白平衡调整 | Implemented（待发布；真机 HDR / DJI 4K 样片待补） |
 
 版本路线见 [ROADMAP.md](ROADMAP.md)。
 
@@ -30,6 +30,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 - [v0.3.0 实现与验证记录](notes/v0.3.0-validation.md)：D-Log2 支持、模拟器验证结果、发布构建与待真机验证项。
 - [白平衡调整](003-white-balance.md)：v0.4.0 首版基础调色；绝对 K 与相对值的选择、批次统一、SDR/HDR 一致性。
 - [竖屏旋转导出 bug 修复记录](notes/portrait-rotation-fix.md)：旋转标记被应用两次导致成片内容侧翻的原因、修复与模拟器验证。
+- [v0.4.0 白平衡实现与验证记录](notes/v0.4.0-validation.md)：实现范围、自动化测试与模拟器验证结果、待真机项。
 
 ## 状态
 
