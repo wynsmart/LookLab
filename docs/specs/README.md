@@ -16,7 +16,7 @@ LookLab 采用 spec 先行的方式：先把要解决的问题、范围和验收
 | [000](000-overview.md) | 产品概览 | Draft |
 | [001](001-lut-batch-export.md) | LUT 调色与批量导出 | In Review |
 | [002](002-dlog2-support.md) | D-Log2 支持 | Implemented（已发布；D-Log2 HDR 待真机） |
-| [003](003-white-balance.md) | 白平衡调整 | Implemented（随 v0.4.0 发布；真机 HDR / DJI 4K 样片待补） |
+| [003](003-white-balance.md) | 白平衡调整 | Implemented（已发布 v0.4.0；真机 HDR / DJI 4K 样片待补） |
 
 版本路线见 [ROADMAP.md](ROADMAP.md)。
 
